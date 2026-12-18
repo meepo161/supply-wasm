@@ -33,15 +33,13 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew --no-daemon :server:compileKotlin :app:shared:compileKotlinWasmJs 2>&1 | tee build-compile.log || {
-            grep -E "^e: " build-compile.log | head -20 | while IFS= read -r line; do echo "::error::$line"; done
-            echo "::error::Compile failed. Tail: $(tail -c 1200 build-compile.log | tr '\n\015' '  ')"
+            { (grep -E "^e: " build-compile.log | head -10 || true); echo "...TAIL..."; tail -c 2500 build-compile.log; } | base64 -w0 | fold -w 500 | while IFS= read -r chunk; do echo "::error::LOG $chunk"; done
             exit 1
           }
       - name: Run Server & Client Tests
         run: |
           set -o pipefail
           ./gradlew --no-daemon :server:test :app:shared:wasmJsTest :app:shared:jsTest 2>&1 | tee build-test.log || {
-            grep -E "^e: |FAILED|Test.*>.*FAILED" build-test.log | head -20 | while IFS= read -r line; do echo "::error::$line"; done
-            echo "::error::Tests failed. Tail: $(tail -c 1200 build-test.log | tr '\n\015' '  ')"
+            { (grep -E "^e: |FAILED" build-test.log | head -10 || true); echo "...TAIL..."; tail -c 2500 build-test.log; } | base64 -w0 | fold -w 500 | while IFS= read -r chunk; do echo "::error::LOG $chunk"; done
             exit 1
           }
