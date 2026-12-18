@@ -41,4 +41,22 @@ class RoleRepository(private val dsl: DSLContext) {
         return record
     }
 
+    fun update(id: Long, code: String, name: String, description: String?): RolesRecord {
+        val record = findById(id) ?: throw NotFoundException("role", id)
+        record.code = code
+        record.name = name
+        record.description = description
+        record.store()
+        return record
+    }
+
+    fun delete(id: Long) {
+        val deleted = dsl.deleteFrom(ROLES)
+            .where(ROLES.ID.eq(id))
+            .execute()
+        if (deleted == 0) {
+            throw NotFoundException("role", id)
+        }
+    }
+
 }

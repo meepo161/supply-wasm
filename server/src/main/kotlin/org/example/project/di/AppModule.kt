@@ -71,7 +71,7 @@ fun appModule(config: AppConfig, pushTransport: PushTransport? = null) = module 
     single { AuthService(get(), get(), get(), get(), get(), get(), get(), get()) }
     single { UserService(get(), get(), get(), get(), get()) }
     single { DepartmentService(get(), get()) }
-    single { RoleService(get(), get(), get()) }
+    single { RoleService(get(), get(), get(), get(), get()) }
     single { PermissionService(get(), get(), get()) }
     single {
         ProjectService(

@@ -1328,6 +1328,8 @@ class ConversationViewModel(
                     val mine = map[currentUser.id]?.status ?: _uiState.value.myPresence
                     _uiState.value = _uiState.value.copy(presenceByUser = map, myPresence = mine)
                 }
+                // Фоновое обновление присутствия: ошибки намеренно не показываем,
+                // чтобы не мешать работе (повтор попытки — при следующем обновлении).
                 is ApiResult.Error -> Unit
             }
         }
@@ -1344,7 +1346,7 @@ class ConversationViewModel(
                         myPresence = res.data.status
                     )
                 }
-                is ApiResult.Error -> Unit
+                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
             }
         }
     }
@@ -1361,7 +1363,7 @@ class ConversationViewModel(
                         )
                     }
                 }
-                is ApiResult.Error -> Unit
+                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
             }
         }
     }
@@ -1378,7 +1380,7 @@ class ConversationViewModel(
                         )
                     }
                 }
-                is ApiResult.Error -> Unit
+                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
             }
         }
     }
@@ -1391,8 +1393,9 @@ class ConversationViewModel(
                 conv.id,
                 org.example.project.dto.CreatePollRequest(question, options, isAnonymous, isMultiple)
             )
-            if (res is ApiResult.Success) {
-                refreshMessages()
+            when (res) {
+                is ApiResult.Success -> refreshMessages()
+                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
             }
         }
     }
@@ -1406,13 +1409,16 @@ class ConversationViewModel(
                 pollId,
                 org.example.project.dto.VotePollRequest(optionIds)
             )
-            if (res is ApiResult.Success) {
-                val updated = _uiState.value.messages.messages.map {
-                    if (it.id == res.data.id) res.data else it
+            when (res) {
+                is ApiResult.Success -> {
+                    val updated = _uiState.value.messages.messages.map {
+                        if (it.id == res.data.id) res.data else it
+                    }
+                    _uiState.value = _uiState.value.copy(
+                        messages = _uiState.value.messages.copy(messages = updated)
+                    )
                 }
-                _uiState.value = _uiState.value.copy(
-                    messages = _uiState.value.messages.copy(messages = updated)
-                )
+                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
             }
         }
     }
@@ -1454,14 +1460,17 @@ class ConversationViewModel(
                 root.id,
                 SendChatMessageRequest(content = content.trim(), idempotencyKey = newIdempotencyKey())
             )
-            if (res is ApiResult.Success) {
-                val updatedMessages = _uiState.value.messages.messages.map { msg ->
-                    if (msg.id == root.id) msg.copy(threadReplyCount = msg.threadReplyCount + 1) else msg
+            when (res) {
+                is ApiResult.Success -> {
+                    val updatedMessages = _uiState.value.messages.messages.map { msg ->
+                        if (msg.id == root.id) msg.copy(threadReplyCount = msg.threadReplyCount + 1) else msg
+                    }
+                    _uiState.value = _uiState.value.copy(
+                        threadMessages = _uiState.value.threadMessages + res.data,
+                        messages = _uiState.value.messages.copy(messages = updatedMessages)
+                    )
                 }
-                _uiState.value = _uiState.value.copy(
-                    threadMessages = _uiState.value.threadMessages + res.data,
-                    messages = _uiState.value.messages.copy(messages = updatedMessages)
-                )
+                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
             }
         }
     }
@@ -1480,14 +1489,17 @@ class ConversationViewModel(
                     idempotencyKey = newIdempotencyKey()
                 )
             )
-            if (res is ApiResult.Success) {
-                updateDraft("")
-                setReplyToMessageId(null)
-                if (scheduledAt.isNullOrBlank()) {
-                    refreshMessages()
-                } else {
-                    loadScheduled()
+            when (res) {
+                is ApiResult.Success -> {
+                    updateDraft("")
+                    setReplyToMessageId(null)
+                    if (scheduledAt.isNullOrBlank()) {
+                        refreshMessages()
+                    } else {
+                        loadScheduled()
+                    }
                 }
+                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
             }
         }
     }
@@ -1498,7 +1510,7 @@ class ConversationViewModel(
         coroutineScope.launch {
             when (val res = conversationRepository.listScheduled(conv.id)) {
                 is ApiResult.Success -> _uiState.value = _uiState.value.copy(scheduledMessages = res.data)
-                is ApiResult.Error -> Unit
+                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
             }
         }
     }
@@ -1534,7 +1546,7 @@ class ConversationViewModel(
                     _uiState.value = _uiState.value.copy(selectedConversation = res.data)
                     loadAll()
                 }
-                is ApiResult.Error -> Unit
+                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
             }
         }
     }
@@ -1548,7 +1560,7 @@ class ConversationViewModel(
                 org.example.project.dto.UpdateConversationMembersRequest(addIds, removeIds)
             )) {
                 is ApiResult.Success -> _uiState.value = _uiState.value.copy(selectedConversation = res.data)
-                is ApiResult.Error -> Unit
+                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
             }
         }
     }
@@ -1557,10 +1569,12 @@ class ConversationViewModel(
         val conv = _uiState.value.selectedConversation ?: return
         if (conv.id <= 0) return
         coroutineScope.launch {
-            val res = conversationRepository.leaveConversation(conv.id)
-            if (res is ApiResult.Success) {
-                backToList()
-                loadAll()
+            when (val res = conversationRepository.leaveConversation(conv.id)) {
+                is ApiResult.Success -> {
+                    backToList()
+                    loadAll()
+                }
+                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
             }
         }
     }

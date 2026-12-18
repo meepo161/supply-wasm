@@ -225,7 +225,7 @@
 | `approvals` | `start`, `assign`, `cancel`, `manage_templates` |
 | `users` | `read_any`, `create`, `update_any`, `activate`, `reset_password`, `manage` |
 | `departments` | `read`, `create`, `update` |
-| `roles` | `read`, `create` |
+| `roles` | `read`, `create`, `update`, `delete` |
 | `permissions` | `read`, `create`, `delete` |
 | `audit` | `read` |
 
