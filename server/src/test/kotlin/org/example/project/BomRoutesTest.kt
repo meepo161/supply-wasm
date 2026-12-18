@@ -197,6 +197,7 @@ class BomRoutesTest {
 
         val warehouse = createWarehouse(client, "WH-1")
         val location = createLocation(client, warehouse.id, "A-01")
+        val temporary = createLocation(client, warehouse.id, "TEMP-1", StorageLocationPurpose.TEMPORARY)
 
         val fp = createNomenclature(client, "FP-1", NomenclatureType.FINISHED_PRODUCT)
         val a = createNomenclature(client, "COMP-A", NomenclatureType.PURCHASED_COMPONENT)
@@ -211,6 +212,7 @@ class BomRoutesTest {
 
         postInitialStock(client, warehouse.id, location.id, a.id, "5")
         postInitialStock(client, warehouse.id, location.id, b.id, "70")
+        postInitialStock(client, warehouse.id, temporary.id, a.id, "10")
 
         val explodeResponse = client.post("/api/bom/revisions/${approved.id}/explode") {
             contentType(ContentType.Application.Json)
@@ -427,7 +429,8 @@ class BomRoutesTest {
     private suspend fun createLocation(
         client: HttpClient,
         warehouseId: Long,
-        code: String
+        code: String,
+        purpose: StorageLocationPurpose = StorageLocationPurpose.STORAGE
     ): StorageLocationDto {
         val response = client.post("/api/wms/locations") {
             contentType(ContentType.Application.Json)
@@ -438,7 +441,7 @@ class BomRoutesTest {
                         code = code,
                         name = "Location $code",
                         kind = StorageLocationKind.CELL,
-                        purpose = StorageLocationPurpose.STORAGE
+                        purpose = purpose
                     )
                 )
             )

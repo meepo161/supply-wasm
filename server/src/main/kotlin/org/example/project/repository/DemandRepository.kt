@@ -538,7 +538,7 @@ class DemandRepository(private val dsl: DSLContext) {
             STOCK_BALANCE.NOMENCLATURE_ID.eq(nomenclatureId),
             WAREHOUSES.ACTIVE.eq(true),
             STORAGE_LOCATIONS.ACTIVE.eq(true),
-            STORAGE_LOCATIONS.PURPOSE.notIn("QUARANTINE", "DEFECT"),
+            STORAGE_LOCATIONS.PURPOSE.notIn("QUARANTINE", "DEFECT", "TEMPORARY"),
             STOCK_BALANCE.PHYSICAL_QTY.gt(STOCK_BALANCE.RESERVED_QTY)
         )
         warehouseId?.let { conditions += STOCK_BALANCE.WAREHOUSE_ID.eq(it) }
@@ -566,7 +566,7 @@ class DemandRepository(private val dsl: DSLContext) {
             WHERE sb.nomenclature_id IN ($placeholders)
               AND w.active = TRUE
               AND sl.active = TRUE
-              AND sl.purpose NOT IN ('QUARANTINE', 'DEFECT')
+              AND sl.purpose NOT IN ('QUARANTINE', 'DEFECT', 'TEMPORARY')
             GROUP BY sb.nomenclature_id
             """.trimIndent(),
             *ids.toTypedArray()

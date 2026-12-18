@@ -15,10 +15,12 @@ import kotlinx.serialization.json.Json
  * в браузере напрямую (печать наряда, CSV-выгрузки), чтобы они не расходились.
  */
 object ApiServer {
-    const val HOST = "localhost"
+    val HOST: String get() = resolveApiHost()
     val PORT: Int get() = resolveApiPort()
     val baseUrl: String get() = "http://$HOST:$PORT"
 }
+
+fun apiHostForBrowserHostname(hostname: String): String = hostname.ifBlank { "localhost" }
 
 internal fun <T : HttpClientEngineConfig> HttpClientConfig<T>.configureBaseClient() {
     expectSuccess = false
@@ -42,5 +44,7 @@ internal fun <T : HttpClientEngineConfig> HttpClientConfig<T>.configureBaseClien
 }
 
 expect fun resolveApiPort(): Int
+
+expect fun resolveApiHost(): String
 
 expect fun createAuthHttpClient(): HttpClient

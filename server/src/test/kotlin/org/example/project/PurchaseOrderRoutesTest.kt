@@ -219,6 +219,54 @@ class PurchaseOrderRoutesTest {
     }
 
     @Test
+    fun `order creation rejects repeated offer lines`() = testApp {
+        val ctx = bootstrap()
+        val offer = createSelectedOffer(ctx)
+        val line = CreatePurchaseOrderLineInput(offer.lines.single().id, "4")
+        val request = CreatePurchaseOrderRequest(
+            offerId = offer.id,
+            lines = listOf(line, line),
+            idempotencyKey = "po-duplicate-line"
+        )
+        val response = ctx.buyer.post("/api/purchase-orders") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(request))
+        }
+        assertEquals(HttpStatusCode.BadRequest, response.status, response.bodyAsText())
+        assertTrue(response.bodyAsText().contains("duplicate_offer_line"))
+
+        val corrected = ctx.buyer.post("/api/purchase-orders") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(request.copy(lines = listOf(line))))
+        }
+        assertEquals(HttpStatusCode.Created, corrected.status, corrected.bodyAsText())
+    }
+
+    @Test
+    fun `order update rejects repeated order lines without changing quantity or version`() = testApp {
+        val ctx = bootstrap()
+        val order = createOrderForSelectedOffer(ctx, quantity = "5", unitPrice = "100.00")
+        val line = order.lines.single()
+        val request = UpdatePurchaseOrderRequest(
+            lines = listOf(
+                UpdatePurchaseOrderLineInput(line.id, "3"),
+                UpdatePurchaseOrderLineInput(line.id, "5")
+            ),
+            changeReason = "Уточнение количества",
+            version = order.version
+        )
+        val response = ctx.buyer.put("/api/purchase-orders/${order.id}") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(request))
+        }
+        assertEquals(HttpStatusCode.BadRequest, response.status, response.bodyAsText())
+        assertTrue(response.bodyAsText().contains("duplicate_order_line"))
+        val unchanged = getOrder(ctx.buyer, order.id)
+        assertEquals(order.version, unchanged.version)
+        assertEquals(line.quantity, unchanged.lines.single().quantity)
+    }
+
+    @Test
     fun `significant change after approval requires reapproval`() = testApp {
         val ctx = bootstrap()
         val order = createOrderForSelectedOffer(ctx, quantity = "5", unitPrice = "100.00")

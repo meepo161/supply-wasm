@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    const apiRoot = 'http://localhost:8080';
+    const apiRoot = `http://${window.location.hostname || 'localhost'}:8080`;
     let pendingEventId = null;
 
     function validEventId(value) {

@@ -191,6 +191,7 @@ class NotificationRepository(private val dsl: DSLContext) {
                     .and(NOTIFICATIONS.ENTITY_TYPE.eq("TASK_CHAT_MESSAGE"))
             )
             .where(NOTIFICATIONS.USER_ID.eq(userId))
+            .and(NOTIFICATIONS.ID.gt(after ?: 0L))
 
         return if (before != null) {
             base.and(NOTIFICATIONS.ID.lt(before))
@@ -198,9 +199,7 @@ class NotificationRepository(private val dsl: DSLContext) {
                 .limit(effectiveLimit)
                 .fetch { mapNotificationRow(it) }
         } else {
-            val afterId = after ?: 0L
-            base.and(NOTIFICATIONS.ID.gt(afterId))
-                .orderBy(NOTIFICATIONS.ID.asc())
+            base.orderBy(NOTIFICATIONS.ID.asc())
                 .limit(effectiveLimit)
                 .fetch { mapNotificationRow(it) }
         }

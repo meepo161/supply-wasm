@@ -184,10 +184,15 @@ class WmsInventoryRoutesTest {
         val first = createInventory(client, warehouse.id, InventoryScopeType.WAREHOUSE)
         assertEquals(HttpStatusCode.Created, first.status, first.bodyAsText())
         val firstDto = first.bodyAs<ApiResponse<InventoryDto>>().data!!
-        client.post("/api/wms/inventories/${firstDto.id}/book") {
+        suspend fun book(inventory: InventoryDto) = client.post("/api/wms/inventories/${inventory.id}/book") {
             contentType(ContentType.Application.Json)
-            setBody(stringify(InventoryActionRequest(firstDto.version, "book-block")))
+            setBody(stringify(InventoryActionRequest(inventory.version, "book-block")))
         }
+        val initial = book(firstDto)
+        assertEquals(HttpStatusCode.OK, initial.status, initial.bodyAsText())
+        val replay = book(firstDto)
+        assertEquals(HttpStatusCode.OK, replay.status, replay.bodyAsText())
+        assertEquals(initial.bodyAsText(), replay.bodyAsText())
 
         val second = createInventory(client, warehouse.id, InventoryScopeType.CELL, locationId = cell.id)
         assertEquals(HttpStatusCode.Conflict, second.status, second.bodyAsText())
@@ -202,6 +207,13 @@ class WmsInventoryRoutesTest {
         assertEquals(HttpStatusCode.OK, cancelled.status, cancelled.bodyAsText())
         val third = createInventory(client, warehouse.id, InventoryScopeType.CELL, locationId = cell.id)
         assertEquals(HttpStatusCode.Created, third.status, third.bodyAsText())
+        val next = third.bodyAs<ApiResponse<InventoryDto>>().data!!
+        assertEquals(firstDto.version, next.version)
+        val reused = book(next)
+        assertEquals(HttpStatusCode.Conflict, reused.status, reused.bodyAsText())
+        val unchanged = client.get("/api/wms/inventories/${next.id}").bodyAs<ApiResponse<InventoryDto>>().data!!
+        assertEquals(InventoryStatus.DRAFT, unchanged.status)
+        assertEquals(next.version, unchanged.version)
     }
 
     @Test

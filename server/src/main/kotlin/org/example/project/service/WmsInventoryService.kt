@@ -66,7 +66,7 @@ class WmsInventoryService(
         currentUser.requirePermission("wms", "post")
         val payload = json.encodeToString(InventoryActionRequest.serializer(), request)
         return executeIdempotent(
-            "INVENTORY_BOOK", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser
+            "INVENTORY_BOOK", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser, id
         ) {
             id to bookInventory(id, request, currentUser)
         }
@@ -79,7 +79,7 @@ class WmsInventoryService(
         }
         val payload = json.encodeToString(SubmitInventoryCountsRequest.serializer(), request)
         return executeIdempotent(
-            "INVENTORY_COUNT", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser
+            "INVENTORY_COUNT", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser, id
         ) {
             id to submitInventoryCounts(id, request, currentUser)
         }
@@ -89,7 +89,7 @@ class WmsInventoryService(
         currentUser.requirePermission("wms", "manage")
         val payload = json.encodeToString(InventoryActionRequest.serializer(), request)
         return executeIdempotent(
-            "INVENTORY_APPROVE", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser
+            "INVENTORY_APPROVE", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser, id
         ) {
             id to approveInventory(id, request, currentUser)
         }
@@ -99,7 +99,7 @@ class WmsInventoryService(
         currentUser.requirePermission("wms", "post")
         val payload = json.encodeToString(InventoryActionRequest.serializer(), request)
         return executeIdempotent(
-            "INVENTORY_POST", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser
+            "INVENTORY_POST", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser, id
         ) {
             id to postInventory(id, request, currentUser)
         }
@@ -109,7 +109,7 @@ class WmsInventoryService(
         currentUser.requirePermission("wms", "post")
         val payload = json.encodeToString(InventoryActionRequest.serializer(), request)
         return executeIdempotent(
-            "INVENTORY_PAUSE", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser
+            "INVENTORY_PAUSE", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser, id
         ) {
             val order = inventoryRepository.lockInventoryById(id) ?: throw NotFoundException("inventory", id)
             if (order.version != request.version) {
@@ -136,7 +136,7 @@ class WmsInventoryService(
         currentUser.requirePermission("wms", "post")
         val payload = json.encodeToString(InventoryActionRequest.serializer(), request)
         return executeIdempotent(
-            "INVENTORY_RESUME", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser
+            "INVENTORY_RESUME", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser, id
         ) {
             val order = inventoryRepository.lockInventoryById(id) ?: throw NotFoundException("inventory", id)
             if (order.version != request.version) {
@@ -169,7 +169,7 @@ class WmsInventoryService(
         }
         val payload = json.encodeToString(CancelInventoryRequest.serializer(), request)
         return executeIdempotent(
-            "INVENTORY_CANCEL", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser
+            "INVENTORY_CANCEL", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser, id
         ) {
             val cancelled = inventoryRepository.markCancelled(
                 id, request.version, request.reason.trim(), currentUser.userId
@@ -548,17 +548,22 @@ class WmsInventoryService(
         requestPayload: String,
         successStatus: HttpStatusCode,
         currentUser: CurrentUser,
+        inventoryId: Long? = null,
         work: () -> Pair<Long, InventoryDto>
     ): CommandResponse {
         if (idempotencyKey.isBlank()) {
             throw ValidationException("Idempotency key is required", mapOf("idempotencyKey" to "required"))
         }
         val requestHash = sha256("$operation|$requestPayload")
+        // У команд после создания ID находится в URL и не входит в хеш тела.
+        fun matches(hash: String?, savedInventoryId: Long?) =
+            hash == requestHash && (inventoryId == null || inventoryId == savedInventoryId)
+
         try {
             return dsl.transactionResult(TransactionalCallable {
                 val existing = inventoryRepository.findIdempotency(currentUser.userId, operation, idempotencyKey)
                 if (existing != null) {
-                    if (existing.requestHash != requestHash) {
+                    if (!matches(existing.requestHash, existing.inventoryId)) {
                         throw ConflictException("Idempotency key was already used with a different request")
                     }
                     return@TransactionalCallable CommandResponse(
@@ -580,7 +585,7 @@ class WmsInventoryService(
         } catch (e: DataAccessException) {
             if (e.sqlState() == "23505" && e.message?.contains("uq_wms_inventory_idempotency") == true) {
                 val existing = inventoryRepository.findIdempotency(currentUser.userId, operation, idempotencyKey)
-                if (existing != null && existing.requestHash == requestHash) {
+                if (existing != null && matches(existing.requestHash, existing.inventoryId)) {
                     return CommandResponse(HttpStatusCode.fromValue(existing.responseStatus), existing.responseBody)
                 }
                 throw ConflictException("Idempotency key was already used with a different request")

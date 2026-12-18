@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.Text
+import org.example.project.ui.theme.SelectableText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -159,7 +159,7 @@ fun SupplyHubScreen(
                     embedded = true
                 )
             }
-            SupplyTab.ORDERS, SupplyTab.DELIVERIES, SupplyTab.INVOICES -> purchaseOrderViewModel?.let {
+            SupplyTab.ORDERS, SupplyTab.DELIVERIES -> purchaseOrderViewModel?.let {
                 PurchaseOrderScreen(
                     viewModel = it,
                     invoiceViewModel = supplierInvoiceViewModel,
@@ -167,6 +167,10 @@ fun SupplyHubScreen(
                     onOpenOrdersTab = { onSelectTab(SupplyTab.ORDERS) },
                     onOpenInvoicesTab = { onSelectTab(SupplyTab.INVOICES) }
                 )
+            }
+            SupplyTab.INVOICES -> supplierInvoiceViewModel?.let {
+                SupplierInvoicesPane(it)
+                SupplierInvoiceDialogs(it)
             }
             SupplyTab.SUPPLIERS -> supplierViewModel?.let {
                 SupplierScreen(

@@ -18,6 +18,9 @@ import io.ktor.http.contentType
 import io.ktor.server.config.HoconApplicationConfig
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.serializer
 import org.example.project.dto.*
@@ -81,6 +84,90 @@ class ReceiptRoutesTest {
         )
         assertEquals(HttpStatusCode.Conflict, second.status, second.bodyAsText())
         assertQty("10", stockQuantity(ctx.keeper, ctx.warehouseId, ctx.nomenclatureId))
+    }
+
+    @Test
+    fun `quality control accepts equal quantities with different decimal scales`() = testApp {
+        val ctx = bootstrap()
+        val draft = createReceipt(
+            ctx.keeper,
+            sourceType = ReceiptSourceType.INITIAL_STOCK,
+            warehouseId = ctx.warehouseId,
+            lines = listOf(line(ctx.nomenclatureId, ctx.locationId, expected = "10"))
+        )
+        val posted = postReceipt(ctx.keeper, draft)
+        val path = "/api/wms/receipts/${posted.id}/qc"
+        val pending = ctx.keeper.get(path).bodyAs<ApiResponse<ReceiptQcDto>>().data!!
+        val line = pending.lines.single()
+        assertEquals("10", line.acceptedQty)
+
+        suspend fun inspect(accepted: String, defect: String = "0") = postStatus(
+            ctx.keeper, path, InspectReceiptQcRequest(
+                lines = listOf(ReceiptQcLineInput(line.receiptLineId, accepted, defectQty = defect, defectReason = "Брак"))
+            )
+        )
+        assertEquals(HttpStatusCode.BadRequest, inspect("9.9999").status)
+        assertEquals(HttpStatusCode.BadRequest, inspect("9.99995", "0.00005").status)
+        val response = inspect(line.acceptedQty)
+        assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+        val result = response.bodyAs<ApiResponse<ReceiptQcDto>>().data!!
+        assertEquals(ReceiptQcStatus.PASSED, result.status)
+        assertQty("10", result.lines.single().acceptedQty)
+    }
+
+    @Test
+    fun `concurrent quality inspections persist only the winning result`() = testApp {
+        val ctx = bootstrap()
+        val draft = createReceipt(
+            ctx.keeper, sourceType = ReceiptSourceType.INITIAL_STOCK, warehouseId = ctx.warehouseId,
+            lines = listOf(line(ctx.nomenclatureId, ctx.locationId, expected = "10"))
+        )
+        val posted = postReceipt(ctx.keeper, draft)
+        val path = "/api/wms/receipts/${posted.id}/qc"
+        suspend fun readQc() = ctx.keeper.get(path).bodyAs<ApiResponse<ReceiptQcDto>>().data!!
+        val id = readQc().lines.single().receiptLineId
+        val inputs = listOf(
+            ReceiptQcLineInput(id, "10"),
+            ReceiptQcLineInput(id, "0", defectQty = "10", defectReason = "Брак")
+        )
+        val responses = coroutineScope {
+            inputs.map { input ->
+                async { postStatus(ctx.keeper, path, InspectReceiptQcRequest(lines = listOf(input))) }
+            }.awaitAll()
+        }
+        assertEquals(listOf(200, 409), responses.map { it.status.value }.sorted())
+        val winner = responses.single { it.status == HttpStatusCode.OK }
+        assertEquals(winner.bodyAs<ApiResponse<ReceiptQcDto>>().data!!, readQc())
+    }
+
+    @Test
+    fun `quality control requires each receipt line exactly once`() = testApp {
+        val ctx = bootstrap()
+        val draft = createReceipt(
+            ctx.keeper,
+            sourceType = ReceiptSourceType.INITIAL_STOCK,
+            warehouseId = ctx.warehouseId,
+            lines = listOf(
+                line(ctx.nomenclatureId, ctx.locationId, expected = "10"),
+                line(ctx.nomenclatureId, ctx.locationId, expected = "5").copy(lineNo = 2)
+            )
+        )
+        val posted = postReceipt(ctx.keeper, draft)
+        val path = "/api/wms/receipts/${posted.id}/qc"
+        suspend fun readQc() = ctx.keeper.get(path).bodyAs<ApiResponse<ReceiptQcDto>>().data!!
+        val pending = readQc()
+        val (first, second) = pending.lines.map { ReceiptQcLineInput(it.receiptLineId, it.receivedQty) }
+        suspend fun inspect(vararg lines: ReceiptQcLineInput) =
+            postStatus(ctx.keeper, path, InspectReceiptQcRequest(lines = lines.toList()))
+
+        assertEquals(HttpStatusCode.BadRequest, inspect(first).status)
+        assertEquals(HttpStatusCode.BadRequest, inspect(first, first).status)
+        assertEquals(HttpStatusCode.BadRequest, inspect(first, second, first).status)
+        assertEquals(pending, readQc())
+
+        val response = inspect(second, first)
+        assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+        assertEquals(ReceiptQcStatus.PASSED, readQc().status)
     }
 
     @Test

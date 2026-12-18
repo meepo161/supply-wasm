@@ -37,7 +37,7 @@ import org.example.project.ui.theme.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import org.example.project.ui.theme.SelectableText as Text
 import org.example.project.ui.theme.TextButton
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox

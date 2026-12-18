@@ -239,7 +239,7 @@ class SupplierService(
         }
         val payload = json.encodeToString(SupplierVerificationRequest.serializer(), request)
         return executeIdempotent(
-            "SUPPLIER_VERIFY", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser
+            "SUPPLIER_VERIFY", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser, targetId = id
         ) {
             val updated = supplierRepository.updateVerification(
                 id = id,
@@ -881,7 +881,7 @@ class SupplierService(
         }
         val payload = json.encodeToString(SupplierOfferStatusRequest.serializer(), request)
         return executeIdempotent(
-            "SUPPLIER_OFFER_STATUS", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser
+            "SUPPLIER_OFFER_STATUS", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser, targetId = id
         ) {
             val existing = supplierRepository.findOfferById(id) ?: throw NotFoundException("supplier_offer", id)
             val updated = supplierRepository.updateOfferStatus(
@@ -915,7 +915,7 @@ class SupplierService(
         var pendingNotifications: List<NotificationEventBus.Event> = emptyList()
         val payload = json.encodeToString(SelectSupplierOfferRequest.serializer(), request)
         val result = executeIdempotent(
-            "SUPPLIER_OFFER_SELECT", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser
+            "SUPPLIER_OFFER_SELECT", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser, targetId = id
         ) {
                 val offer = supplierRepository.lockOfferById(id)
                     ?: throw NotFoundException("supplier_offer", id)
@@ -1203,7 +1203,6 @@ class SupplierService(
             demand.status == "CANCELLED" -> "Потребность отменена"
             selected != null -> "Предпочтительное предложение уже выбрано: ${selected.number}"
             eligible.isEmpty() -> "Нет предложений, доступных к выбору"
-            recommended == null -> "Ни одно предложение не прошло проверку соответствия и сроков"
             else -> null
         }
 
@@ -1411,6 +1410,7 @@ class SupplierService(
         requestPayload: String,
         successStatus: HttpStatusCode,
         currentUser: CurrentUser,
+        targetId: Long? = null,
         work: () -> Pair<Long, String>
     ): CommandResponse {
         val key = idempotencyKey?.trim()?.takeIf { it.isNotEmpty() }
@@ -1419,11 +1419,15 @@ class SupplierService(
                 mapOf("idempotencyKey" to "required")
             )
         val requestHash = sha256("$operation|$requestPayload")
+        // При создании ID ещё нет, в остальных командах он передаётся в URL.
+        fun matches(hash: String?, entityId: Long?) =
+            hash == requestHash && (targetId == null || targetId == entityId)
+
         try {
             return dsl.transactionResult(TransactionalCallable {
                 val existing = supplierRepository.findIdempotency(currentUser.userId, operation, key)
                 if (existing != null) {
-                    if (existing.requestHash != requestHash) {
+                    if (!matches(existing.requestHash, existing.entityId)) {
                         throw ConflictException("Idempotency key was already used with a different request")
                     }
                     return@TransactionalCallable CommandResponse(
@@ -1443,7 +1447,7 @@ class SupplierService(
         } catch (e: org.jooq.exception.DataAccessException) {
             if (e.sqlState() == "23505" && e.message?.contains("uq_supplier_idempotency") == true) {
                 val existing = supplierRepository.findIdempotency(currentUser.userId, operation, key)
-                if (existing != null && existing.requestHash == requestHash) {
+                if (existing != null && matches(existing.requestHash, existing.entityId)) {
                     return CommandResponse(HttpStatusCode.fromValue(existing.responseStatus), existing.responseBody)
                 }
                 throw ConflictException("Idempotency key was already used with a different request")

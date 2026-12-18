@@ -41,7 +41,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import org.example.project.ui.theme.SelectableText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -275,7 +275,7 @@ fun MainScaffold(
     }
     val supplierInvoiceRepository: org.example.project.data.SupplierInvoiceRepository = koinInject()
     val supplierInvoiceViewModel = if (NavigationDestination.DEMANDS in destinations &&
-        (canReadSuppliers || user.hasPermission("invoices", "read"))
+        (canReadSuppliers || user.hasPermission("invoices", "read") || user.hasPermission("invoices", "manage"))
     ) {
         remember(user) {
             org.example.project.ui.supplier.SupplierInvoiceViewModel(
@@ -288,7 +288,10 @@ fun MainScaffold(
     } else {
         null
     }
-    val demandViewModel = if (NavigationDestination.DEMANDS in destinations) {
+    val demandViewModel = if (NavigationDestination.DEMANDS in destinations &&
+        listOf("demands:create", "demands:read_any", "suppliers:read", "suppliers:offer", "suppliers:order")
+            .any { user.hasPermission(it.substringBefore(':'), it.substringAfter(':')) }
+    ) {
         remember(user) {
             DemandViewModel(
                 demandRepository,

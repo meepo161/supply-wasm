@@ -27,7 +27,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import org.example.project.ui.theme.SelectableText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -1490,6 +1490,7 @@ private fun DemandOffersBlock(
                                 Box(modifier = Modifier.weight(1f)) {
                                     OfferCockpitCard(
                                         offer = offer,
+                                        requiredDate = header.requiredDate,
                                         state = state,
                                         isCheapest = offer.id == cheapestOfferId,
                                         anySelected = anySelected,
@@ -1514,6 +1515,7 @@ private fun DemandOffersBlock(
                     demand.offers.forEach { offer ->
                         OfferCockpitCard(
                             offer = offer,
+                            requiredDate = header.requiredDate,
                             state = state,
                             isCheapest = offer.id == cheapestOfferId,
                             anySelected = anySelected,
@@ -1535,6 +1537,7 @@ private fun DemandOffersBlock(
 @Composable
 private fun OfferCockpitCard(
     offer: SupplierOfferDto,
+    requiredDate: String?,
     state: DemandUiState,
     isCheapest: Boolean,
     anySelected: Boolean,
@@ -1649,6 +1652,17 @@ private fun OfferCockpitCard(
                 text = "Действует до: ${ErpFormat.dateRu(offer.validUntil)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (offer.validUntilPassed) Brand.Rose else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        val deliveryDays = offer.deliveryDays
+        if (selectable && requiredDate != null && deliveryDays != null &&
+            isoDatePlusDays(currentIsoDate(), deliveryDays) > requiredDate.take(10)
+        ) {
+            Text(
+                text = "Поставка позже требуемой даты ${ErpFormat.dateRu(requiredDate)}. Предложение можно выбрать.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Brand.Amber
             )
         }
 

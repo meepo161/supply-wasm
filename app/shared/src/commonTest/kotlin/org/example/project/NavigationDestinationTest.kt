@@ -31,6 +31,12 @@ class NavigationDestinationTest {
     }
 
     @Test
+    fun invoicePermissionsExposeSupplyWorkspace() {
+        assertTrue(NavigationDestination.DEMANDS.isVisibleTo(user("invoices:read")))
+        assertTrue(NavigationDestination.DEMANDS.isVisibleTo(user("invoices:manage")))
+    }
+
+    @Test
     fun adminRequiresAnyAdminReadPermission() {
         assertFalse(NavigationDestination.ADMIN.isVisibleTo(plainUser()))
         assertFalse(NavigationDestination.ADMIN.isVisibleTo(user("users:create")))

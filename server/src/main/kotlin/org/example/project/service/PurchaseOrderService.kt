@@ -1190,6 +1190,12 @@ class PurchaseOrderService(
         if (overrides.isEmpty()) {
             throw ValidationException("Order must contain at least one line", mapOf("lines" to "required"))
         }
+        if (overrides.distinctBy { it.offerLineId }.size != overrides.size) {
+            throw ValidationException(
+                "Each offer line may appear only once per order",
+                mapOf("lines" to "duplicate_offer_line")
+            )
+        }
         return overrides.mapIndexed { index, override ->
             val offerLine = byOfferLine[override.offerLineId]
                 ?: throw ValidationException(
@@ -1239,6 +1245,12 @@ class PurchaseOrderService(
     ) {
         if (lines.isEmpty()) {
             throw ValidationException("Order must contain at least one line", mapOf("lines" to "required"))
+        }
+        if (lines.distinctBy { it.orderLineId }.size != lines.size) {
+            throw ValidationException(
+                "Each order line may be updated only once per request",
+                mapOf("lines" to "duplicate_order_line")
+            )
         }
         val orderLines = purchaseRepository.listOrderLines(order.id).associateBy { it.id }
         lines.forEachIndexed { index, line ->

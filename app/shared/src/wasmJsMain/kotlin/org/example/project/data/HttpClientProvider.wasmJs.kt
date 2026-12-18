@@ -7,6 +7,8 @@ import kotlin.js.ExperimentalWasmJsInterop
 
 actual fun resolveApiPort(): Int = if (window.location.port == "8091") 8090 else 8080
 
+actual fun resolveApiHost(): String = apiHostForBrowserHostname(window.location.hostname)
+
 @OptIn(ExperimentalWasmJsInterop::class)
 actual fun createAuthHttpClient(): HttpClient = HttpClient(Js) {
     configureBaseClient()

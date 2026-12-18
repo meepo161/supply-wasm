@@ -202,7 +202,14 @@ class WmsIssueRoutesTest {
             replay.bodyAs<ApiResponse<IssueOrderDto>>().data!!.id
         )
 
+        val other = createIssue(client, warehouse.id, nomenclature.id, "4")
+        val otherIssued = issueOrder(client, pickAll(client, other, cell.id))
+        assertEquals(issued.version, otherIssued.version)
+        val reused = confirmIssueResponse(client, otherIssued, key)
+        assertEquals(HttpStatusCode.Conflict, reused.status, reused.bodyAsText())
         assertQty("6", getStock(client, warehouse.id, nomenclature.id)[0].physicalQty)
+        assertEquals(HttpStatusCode.OK, confirmIssueResponse(client, otherIssued).status)
+        assertQty("2", getStock(client, warehouse.id, nomenclature.id)[0].physicalQty)
     }
 
     @Test
@@ -335,7 +342,8 @@ class WmsIssueRoutesTest {
 
         // До решения инспектора остаток в карантине недоступен; после GOOD —
         // размещается в разрешённой ячейке.
-        val inspectResponse = inspectorClient.post("/api/wms/returns/${received.id}/lines/${received.lines[0].id}/inspect") {
+        val inspectionKey = newKey()
+        suspend fun inspect(lineId: Long) = inspectorClient.post("/api/wms/returns/${received.id}/lines/$lineId/inspect") {
             contentType(ContentType.Application.Json)
             setBody(
                 stringify(
@@ -343,12 +351,16 @@ class WmsIssueRoutesTest {
                         version = received.version,
                         decision = ReturnInspectionDecision.GOOD,
                         targetLocationId = cell.id,
-                        idempotencyKey = newKey()
+                        idempotencyKey = inspectionKey
                     )
                 )
             )
         }
+        val inspectedId = received.lines.single().id
+        val inspectResponse = inspect(inspectedId)
         assertEquals(HttpStatusCode.OK, inspectResponse.status, inspectResponse.bodyAsText())
+        assertEquals(HttpStatusCode.OK, inspect(inspectedId).status)
+        assertEquals(HttpStatusCode.Conflict, inspect(inspectedId + 1).status)
         val inspected = inspectResponse.bodyAs<ApiResponse<ReturnOrderDto>>().data!!
         assertEquals(ReturnStatus.INSPECTED, inspected.status)
         assertEquals(ReturnInspection.GOOD, inspected.lines[0].inspection)

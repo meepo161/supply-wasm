@@ -52,7 +52,7 @@ class WmsIssueService(
         val payload = json.encodeToString(PickIssueRequest.serializer(), request)
         return executeIdempotent(
             "ISSUE_PICK", request.idempotencyKey, payload, HttpStatusCode.OK, "ISSUE", currentUser,
-            IssueOrderDto.serializer()
+            IssueOrderDto.serializer(), targetId = id
         ) {
             id to addIssuePicks(id, request, currentUser)
         }
@@ -63,7 +63,7 @@ class WmsIssueService(
         val payload = json.encodeToString(IssueActionRequest.serializer(), request)
         return executeIdempotent(
             "ISSUE_HANDOVER", request.idempotencyKey, payload, HttpStatusCode.OK, "ISSUE", currentUser,
-            IssueOrderDto.serializer()
+            IssueOrderDto.serializer(), targetId = id
         ) {
             id to issueOrder(id, request, currentUser)
         }
@@ -74,7 +74,7 @@ class WmsIssueService(
         val payload = json.encodeToString(IssueActionRequest.serializer(), request)
         return executeIdempotent(
             "ISSUE_CONFIRM", request.idempotencyKey, payload, HttpStatusCode.OK, "ISSUE", currentUser,
-            IssueOrderDto.serializer()
+            IssueOrderDto.serializer(), targetId = id
         ) {
             id to confirmIssue(id, request, currentUser)
         }
@@ -88,7 +88,7 @@ class WmsIssueService(
         val payload = json.encodeToString(RefuseIssueRequest.serializer(), request)
         return executeIdempotent(
             "ISSUE_REFUSE", request.idempotencyKey, payload, HttpStatusCode.OK, "ISSUE", currentUser,
-            IssueOrderDto.serializer()
+            IssueOrderDto.serializer(), targetId = id
         ) {
             id to refuseIssue(id, request, currentUser)
         }
@@ -99,7 +99,7 @@ class WmsIssueService(
         val payload = json.encodeToString(IssueActionRequest.serializer(), request)
         return executeIdempotent(
             "ISSUE_CANCEL", request.idempotencyKey, payload, HttpStatusCode.OK, "ISSUE", currentUser,
-            IssueOrderDto.serializer()
+            IssueOrderDto.serializer(), targetId = id
         ) {
             id to cancelIssue(id, request, currentUser)
         }
@@ -144,7 +144,7 @@ class WmsIssueService(
         val payload = json.encodeToString(ReturnActionRequest.serializer(), request)
         return executeIdempotent(
             "RETURN_RECEIVE", request.idempotencyKey, payload, HttpStatusCode.OK, "RETURN", currentUser,
-            ReturnOrderDto.serializer()
+            ReturnOrderDto.serializer(), targetId = id
         ) {
             id to receiveReturnOrder(id, request, currentUser)
         }
@@ -159,8 +159,8 @@ class WmsIssueService(
         currentUser.requirePermission("wms", "inspect_returns")
         val payload = json.encodeToString(InspectReturnLineRequest.serializer(), request)
         return executeIdempotent(
-            "RETURN_INSPECT", request.idempotencyKey, payload, HttpStatusCode.OK, "RETURN", currentUser,
-            ReturnOrderDto.serializer()
+            "RETURN_INSPECT", request.idempotencyKey, "$lineId|$payload", HttpStatusCode.OK, "RETURN", currentUser,
+            ReturnOrderDto.serializer(), targetId = returnId
         ) {
             returnId to inspectLine(returnId, lineId, request, currentUser)
         }
@@ -771,17 +771,21 @@ class WmsIssueService(
         entityType: String,
         currentUser: CurrentUser,
         serializer: KSerializer<*>,
+        targetId: Long? = null,
         work: () -> Pair<Long, *>
     ): CommandResponse {
         if (idempotencyKey.isBlank()) {
             throw ValidationException("Idempotency key is required", mapOf("idempotencyKey" to "required"))
         }
         val requestHash = sha256("$operation|$requestPayload")
+        fun matches(hash: String?, entityId: Long?) =
+            hash == requestHash && (targetId == null || targetId == entityId)
+
         try {
             return dsl.transactionResult(TransactionalCallable {
                 val existing = issueRepository.findIdempotency(currentUser.userId, operation, idempotencyKey)
                 if (existing != null) {
-                    if (existing.requestHash != requestHash) {
+                    if (!matches(existing.requestHash, existing.entityId)) {
                         throw ConflictException("Idempotency key was already used with a different request")
                     }
                     return@TransactionalCallable CommandResponse(
@@ -803,7 +807,7 @@ class WmsIssueService(
         } catch (e: DataAccessException) {
             if (e.sqlState() == "23505" && e.message?.contains("uq_wms_issue_idempotency") == true) {
                 val existing = issueRepository.findIdempotency(currentUser.userId, operation, idempotencyKey)
-                if (existing != null && existing.requestHash == requestHash) {
+                if (existing != null && matches(existing.requestHash, existing.entityId)) {
                     return CommandResponse(HttpStatusCode.fromValue(existing.responseStatus), existing.responseBody)
                 }
                 throw ConflictException("Idempotency key was already used with a different request")

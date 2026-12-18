@@ -332,7 +332,7 @@ class WmsTransferRoutesTest {
         val fromCell = createLocation(client, fromWarehouse.id, "A-01")
         val toCell = createLocation(client, toWarehouse.id, "B-01")
         val nomenclature = createNomenclature(client, "MAT-1")
-        postInitialStock(client, fromWarehouse.id, fromCell.id, nomenclature.id, "10")
+        postInitialStock(client, fromWarehouse.id, fromCell.id, nomenclature.id, "20")
         val transfer = createInterTransfer(client, fromWarehouse.id, fromCell.id, toWarehouse.id, toCell.id, nomenclature.id, "10")
             .bodyAs<ApiResponse<TransferDto>>().data!!
 
@@ -353,9 +353,20 @@ class WmsTransferRoutesTest {
             replay.bodyAs<ApiResponse<TransferDto>>().data!!.id
         )
 
+        val other = createInterTransfer(client, fromWarehouse.id, fromCell.id, toWarehouse.id, toCell.id, nomenclature.id, "10")
+            .bodyAs<ApiResponse<TransferDto>>().data!!
+        assertEquals(transfer.version, other.version)
+        val reused = client.post("/api/wms/transfers/${other.id}/ship") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(ShipTransferRequest(other.version, key)))
+        }
+        assertEquals(HttpStatusCode.Conflict, reused.status, reused.bodyAsText())
+        val unchanged = client.get("/api/wms/transfers/${other.id}").bodyAs<ApiResponse<TransferDto>>().data!!
+        assertEquals(TransferStatus.CREATED, unchanged.status)
+
         val fromStock = getStock(client, fromWarehouse.id, nomenclature.id)
         assertQty("10", fromStock.first { it.locationPurpose == StorageLocationPurpose.TEMPORARY }.physicalQty)
-        assertQty("0", fromStock.first { it.locationId == fromCell.id }.physicalQty)
+        assertQty("10", fromStock.first { it.locationId == fromCell.id }.physicalQty)
     }
 
     @Test

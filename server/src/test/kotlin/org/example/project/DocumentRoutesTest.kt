@@ -244,6 +244,7 @@ class DocumentRoutesTest {
         assertEquals(HttpStatusCode.Conflict, earlyActivate.status)
 
         val v1Approved = approveVersion(managerClient, document.id, v1)
+        assertEquals(DocumentStatus.APPROVED, getDocument(ownerClient, document.id).status)
         val v1Activated = managerClient.post("/api/documents/${document.id}/versions/${v1.id}/activate") {
             contentType(ContentType.Application.Json)
             setBody(stringify(VersionTransitionRequest(version = v1Approved.version)))
@@ -256,6 +257,12 @@ class DocumentRoutesTest {
 
         val v2 = uploadVersion(ownerClient, document.id, "passport.pdf", "p2".toByteArray(), changeReason = "Новая ревизия")
         val v2Approved = approveVersion(managerClient, document.id, v2)
+        card = getDocument(ownerClient, document.id)
+        assertEquals(DocumentStatus.ACTIVE, card.status)
+        assertEquals(v1.id, card.currentVersionId)
+        assertEquals(DocumentVersionStatus.ACTIVE, card.versions.single { it.id == v1.id }.status)
+        assertEquals(DocumentVersionStatus.APPROVED, card.versions.single { it.id == v2.id }.status)
+
         val v2Activated = managerClient.post("/api/documents/${document.id}/versions/${v2.id}/activate") {
             contentType(ContentType.Application.Json)
             setBody(stringify(VersionTransitionRequest(version = v2Approved.version, reason = "Замена ревизии")))

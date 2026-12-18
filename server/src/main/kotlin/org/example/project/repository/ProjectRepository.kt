@@ -108,14 +108,14 @@ class ProjectRepository(private val dsl: DSLContext) {
         return updated
     }
 
-    fun addMember(projectId: Long, userId: Long, addedBy: Long) {
-        dsl.insertInto(PROJECT_MEMBERS)
+    fun addMember(projectId: Long, userId: Long, addedBy: Long): Boolean {
+        return dsl.insertInto(PROJECT_MEMBERS)
             .set(PROJECT_MEMBERS.PROJECT_ID, projectId)
             .set(PROJECT_MEMBERS.USER_ID, userId)
             .set(PROJECT_MEMBERS.ADDED_BY, addedBy)
             .onConflict(PROJECT_MEMBERS.PROJECT_ID, PROJECT_MEMBERS.USER_ID)
             .doNothing()
-            .execute()
+            .execute() == 1
     }
 
     fun removeMember(projectId: Long, userId: Long) {
@@ -166,6 +166,16 @@ class ProjectRepository(private val dsl: DSLContext) {
             FROM tasks
             WHERE project_id = ? AND status NOT IN ('CLOSED', 'CANCELLED')
             UNION ALL
+            SELECT 'PRODUCTION_ORDER', id, status
+            FROM production_orders
+            WHERE project_id = ? AND status NOT IN ('CLOSED', 'CANCELLED')
+            UNION ALL
+            SELECT DISTINCT 'PURCHASE_ORDER', po.id, po.status
+            FROM purchase_orders AS po
+            JOIN purchase_order_demands AS pod ON pod.purchase_order_id = po.id
+            JOIN demands AS linked_demand ON linked_demand.id = pod.demand_id
+            WHERE linked_demand.project_id = ? AND po.status NOT IN ('CLOSED', 'CANCELLED')
+            UNION ALL
             SELECT 'DEMAND', id, status
             FROM demands
             WHERE project_id = ? AND status NOT IN ('COVERED', 'CANCELLED')
@@ -176,6 +186,8 @@ class ProjectRepository(private val dsl: DSLContext) {
             WHERE dl.project_id = ? AND d.status NOT IN ('ACTIVE', 'ARCHIVED', 'REPLACED')
             ORDER BY process_type, process_id
             """.trimIndent(),
+            projectId,
+            projectId,
             projectId,
             projectId,
             projectId

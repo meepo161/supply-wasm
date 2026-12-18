@@ -37,7 +37,7 @@ enum class NavigationDestination(
         gradient = Gradients.Berry, description = "Состав изделий и ревизии"),
     DEMANDS(
         "Снабжение",
-        listOf("demands:create", "demands:read_any", "suppliers:read", "suppliers:offer", "suppliers:order"),
+        listOf("demands:create", "demands:read_any", "suppliers:read", "suppliers:offer", "suppliers:order", "invoices:read", "invoices:manage"),
         glyph = ErpIconGlyph.Cart,
         group = NavGroup.SUPPLY,
         gradient = Gradients.Sunset,

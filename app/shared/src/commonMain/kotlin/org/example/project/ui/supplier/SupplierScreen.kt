@@ -21,7 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScrollableTabRow
 import org.example.project.ui.theme.Tab
 import org.example.project.ui.theme.ErpSplitRow
-import androidx.compose.material3.Text
+import org.example.project.ui.theme.SelectableText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue

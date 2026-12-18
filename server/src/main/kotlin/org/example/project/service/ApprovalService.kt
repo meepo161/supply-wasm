@@ -201,12 +201,7 @@ class ApprovalService(
             if (route.status != "ACTIVE") {
                 throw ConflictException("Approval route is not active")
             }
-            val targetPort = port(route.targetType)
-            if (targetPort.currentTargetVersion(route.targetId) != route.targetVersion) {
-                throw ConflictException(
-                    "Target version changed since the route started; restart the approval"
-                )
-            }
+            requireCurrentTargetVersion(route)
             val stage = approvalRepository.findRouteStage(route.id, route.currentStageNo)
                 ?: throw ConflictException("Current stage not found")
             if (stage.status != "ACTIVE") {
@@ -364,10 +359,17 @@ class ApprovalService(
             if (stage.status == "ACTIVE" && stage.decisionPolicy == "ALL" &&
                 approvalRepository.countStageAssigneesWithoutApproval(stage.id) == 0L
             ) {
+                requireCurrentTargetVersion(route)
                 completeStageAndAdvance(route, stage, currentUser.userId)
             }
             toRouteDto(approvalRepository.findRouteById(route.id)!!)
         })
+    }
+
+    private fun requireCurrentTargetVersion(route: ApprovalRepository.RouteRow) {
+        if (port(route.targetType).currentTargetVersion(route.targetId) != route.targetVersion) {
+            throw ConflictException("Target version changed since the route started; restart the approval")
+        }
     }
 
     private fun completeStageAndAdvance(

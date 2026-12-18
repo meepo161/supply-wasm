@@ -1281,7 +1281,7 @@ class ReceiptService(
             val ctx = line.purchaseOrderLineId?.let { orderLineContexts[it] } ?: fallbackOrderContext ?: return@forEach
             val locationId = line.locationId ?: return@forEach
             val location = wmsRepository.findLocationById(locationId) ?: return@forEach
-            if (location.purpose == "QUARANTINE" || location.purpose == "DEFECT") return@forEach
+            if (location.purpose in setOf("QUARANTINE", "DEFECT", "TEMPORARY")) return@forEach
             val totalRequired = wmsRepository.projectRequiredTotal(ctx.projectId, line.nomenclatureId)
             val currentReserved = wmsRepository.projectReservedTotal(ctx.projectId, line.nomenclatureId)
             val needToReserve = (totalRequired - currentReserved).max(BigDecimal.ZERO)

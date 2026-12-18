@@ -11,6 +11,7 @@ import io.ktor.server.testing.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.serializer
 import org.example.project.dto.*
+import org.example.project.repository.NotificationRepository
 import org.jooq.DSLContext
 import org.junit.AfterClass
 import org.junit.Before
@@ -27,6 +28,30 @@ class NotificationRoutesTest {
     @Before
     fun reset() {
         TestDatabase.reset()
+    }
+
+    @Test
+    fun `notification history respects both cursor bounds across pages`() = testApp {
+        val admin = jsonClient()
+        val owner = ensureAdmin(admin)
+        val repository = NotificationRepository(application.getKoin().get<DSLContext>())
+        val ids = (1L..4L).map { taskId ->
+            repository.insertSystemNotifications(
+                listOf(owner.id), "TASK_ASSIGNED", "TASK", taskId, "Task assigned"
+            ).single().id
+        }
+
+        suspend fun page(before: Long) = admin.get(
+            "/api/notifications?after=${ids.first()}&before=$before&limit=1"
+        ).bodyAs<ApiResponse<NotificationPageDto>>().data!!
+
+        val first = page(ids.last())
+        assertEquals(listOf(ids[2]), first.notifications.map { it.id })
+        assertTrue(first.hasMore)
+        val last = page(first.nextBefore!!)
+        assertEquals(listOf(ids[1]), last.notifications.map { it.id })
+        assertFalse(last.hasMore)
+        assertEquals(null, last.nextBefore)
     }
 
     @Test

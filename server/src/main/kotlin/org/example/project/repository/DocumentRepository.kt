@@ -178,10 +178,13 @@ class DocumentRepository(private val dsl: DSLContext) {
         return dsl.query("UPDATE documents SET updated_at = NOW(), version = version + 1 WHERE id = ?", id).execute()
     }
 
-    fun setDocumentStatus(id: Long, status: String): Int {
+    fun recordVersionApproval(id: Long): Int {
         return dsl.query(
-            "UPDATE documents SET status = ?, updated_at = NOW(), version = version + 1 WHERE id = ?",
-            status, id
+            """UPDATE documents
+               SET status = CASE WHEN current_version_id IS NULL THEN 'APPROVED' ELSE status END,
+                   updated_at = NOW(), version = version + 1
+               WHERE id = ?""",
+            id
         ).execute()
     }
 

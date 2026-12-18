@@ -342,7 +342,7 @@ class BomRepository(private val dsl: DSLContext) {
             STOCK_BALANCE.NOMENCLATURE_ID.`in`(nomenclatureIds)
         )
         warehouseId?.let { conditions += STOCK_BALANCE.WAREHOUSE_ID.eq(it) }
-        conditions += STORAGE_LOCATIONS.PURPOSE.notIn("QUARANTINE", "DEFECT")
+        conditions += STORAGE_LOCATIONS.PURPOSE.notIn("QUARANTINE", "DEFECT", "TEMPORARY")
         return dsl.select(
             STOCK_BALANCE.NOMENCLATURE_ID,
             DSL.sum(STOCK_BALANCE.PHYSICAL_QTY),

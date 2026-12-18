@@ -12,6 +12,8 @@ import io.ktor.server.testing.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.serializer
 import org.example.project.dto.*
+import org.jooq.DSLContext
+import org.koin.ktor.ext.getKoin
 import org.junit.AfterClass
 import org.junit.Before
 import org.junit.BeforeClass
@@ -173,7 +175,7 @@ class SupplierRoutesTest {
         assertTrue(historyRows.any { it.action == "CREATED" })
         assertTrue(historyRows.any { it.action == "SELECTED" })
 
-        val replay = initiator.post("/api/supplier-offers/${goodOffer.id}/select") {
+        suspend fun replaySelection(offerId: Long) = initiator.post("/api/supplier-offers/$offerId/select") {
             contentType(ContentType.Application.Json)
             setBody(
                 stringify(
@@ -185,8 +187,13 @@ class SupplierRoutesTest {
                 )
             )
         }
+        val replay = replaySelection(goodOffer.id)
         assertEquals(HttpStatusCode.OK, replay.status, replay.bodyAsText())
         assertEquals(selectedOffer.number, replay.bodyAs<ApiResponse<SupplierOfferDto>>().data!!.number)
+
+        val otherOfferReplay = replaySelection(cheapOffer.id)
+        assertEquals(HttpStatusCode.Conflict, otherOfferReplay.status, otherOfferReplay.bodyAsText())
+        assertTrue(otherOfferReplay.bodyAsText().contains("Idempotency key"))
 
         // Повтор с тем же ключом, но другим телом — конфликт, а не второй выбор.
         val conflictingReplay = initiator.post("/api/supplier-offers/${goodOffer.id}/select") {
@@ -223,7 +230,33 @@ class SupplierRoutesTest {
     }
 
     @Test
+    fun `late delivery warns but permits selection`() = testApp {
+        val (initiator, offer) = lateOffer()
+        val comparison = initiator.get("/api/demands/${offer.demandId}/supplier-offers/comparison")
+            .bodyAs<ApiResponse<SupplierOfferComparisonDto>>().data!!
+        assertTrue(comparison.warnings.any {
+            it.offerId == offer.id && it.type == SupplierOfferWarningType.DELIVERY_TOO_LONG
+        })
+        assertTrue(comparison.canSelect)
+        assertNull(comparison.selectionBlockedReason)
+        assertNull(comparison.recommendedOfferId)
+        val response = selectLateOffer(initiator, offer)
+        assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+        assertEquals(SupplierOfferStatus.SELECTED, response.bodyAs<ApiResponse<SupplierOfferDto>>().data!!.status)
+    }
+
+    @Test
     fun `expired offer cannot be selected even if it is the cheapest`() = testApp {
+        val (initiator, offer) = lateOffer()
+        application.getKoin().get<DSLContext>().execute(
+            "UPDATE supplier_offers SET valid_until = CURRENT_DATE - 1 WHERE id = ?", offer.id
+        )
+        val response = selectLateOffer(initiator, offer)
+        assertEquals(HttpStatusCode.Conflict, response.status, response.bodyAsText())
+        assertTrue(response.bodyAsText().contains("expired", ignoreCase = true))
+    }
+
+    private suspend fun ApplicationTestBuilder.lateOffer(): Pair<HttpClient, SupplierOfferDto> {
         val admin = jsonClient()
         createUserWithRole(admin, "admin", "admin123", "Admin User", emptyList())
         createUserWithRole(admin, "initiator", "password", "Init", initiatorPermissions())
@@ -255,8 +288,11 @@ class SupplierRoutesTest {
             key = "expiry-offer"
         )
 
-        // Требуемая дата раньше, чем поставка: 60 дней не укладывается.
-        val selectWithLateDelivery = initiator.post("/api/supplier-offers/${offer.id}/select") {
+        return initiator to offer
+    }
+
+    private suspend fun selectLateOffer(initiator: HttpClient, offer: SupplierOfferDto) =
+        initiator.post("/api/supplier-offers/${offer.id}/select") {
             contentType(ContentType.Application.Json)
             setBody(
                 stringify(
@@ -268,13 +304,6 @@ class SupplierRoutesTest {
                 )
             )
         }
-        assertEquals(HttpStatusCode.Conflict, selectWithLateDelivery.status, selectWithLateDelivery.bodyAsText())
-        assertTrue(
-            selectWithLateDelivery.bodyAsText().contains("required date", ignoreCase = true) ||
-                selectWithLateDelivery.bodyAsText().contains("Delivery", ignoreCase = true),
-            selectWithLateDelivery.bodyAsText()
-        )
-    }
 
     @Test
     fun `supplier with wrong inn checksum is rejected`() = testApp {

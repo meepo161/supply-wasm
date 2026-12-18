@@ -207,14 +207,15 @@ class ProjectService(
             throw NotFoundException("user", request.userId)
         }
         return dsl.transactionResult(org.jooq.TransactionalCallable {
-            projectRepository.addMember(id, request.userId, currentUser.userId)
-            auditService.log(
-                currentUser.userId,
-                "ADD_MEMBER",
-                "PROJECT",
-                id,
-                mapOf("addedUserId" to request.userId)
-            )
+            if (projectRepository.addMember(id, request.userId, currentUser.userId)) {
+                auditService.log(
+                    currentUser.userId,
+                    "ADD_MEMBER",
+                    "PROJECT",
+                    id,
+                    mapOf("addedUserId" to request.userId)
+                )
+            }
             projectRepository.findById(id)!!.toDto(loadMembers(id))
         })
     }

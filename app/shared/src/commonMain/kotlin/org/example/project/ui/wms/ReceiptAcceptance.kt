@@ -11,7 +11,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import org.example.project.ui.theme.OutlinedButton
 import org.example.project.ui.theme.OutlinedTextField
-import androidx.compose.material3.Text
+import org.example.project.ui.theme.SelectableText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +49,14 @@ private data class AcceptanceRow(
     val lotNumber: String,
     val reason: String
 )
+
+internal fun nextScannedReceiptQuantity(current: String, expected: String, saved: String, touched: Boolean): String {
+    val savedQty = saved.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+    val base = if (!touched && savedQty == 0.0 && current == expected.trimZeros()) 0.0
+        else current.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+    val rounded = kotlin.math.round((base + 1.0) * 1000.0) / 1000.0
+    return if (rounded % 1.0 == 0.0) rounded.toLong().toString() else rounded.toString()
+}
 
 /**
  * Приёмка складом (D-61): поступление по счёту приходит от снабжения без ячеек.
@@ -93,6 +101,7 @@ fun ReceiptAcceptance(
     val rows = remember(receipt.id, receipt.version) {
         mutableStateListOf<AcceptanceRow>().apply { addAll(savedRows) }
     }
+    val touchedQuantities = remember(receipt.id, receipt.version) { mutableStateListOf<Long>() }
     val dirty = rows.toList() != savedRows
     LaunchedEffect(dirty) { onDirtyChange(dirty) }
     LaunchedEffect(receipt.warehouseId) {
@@ -187,12 +196,14 @@ fun ReceiptAcceptance(
                         }
                         if (matchIdx >= 0) {
                             val current = rows[matchIdx]
-                            val nextQty = (current.received.trim().replace(',', '.').toDoubleOrNull() ?: 0.0) + 1.0
-                            val rounded = kotlin.math.round(nextQty * 1000.0) / 1000.0
-                            rows[matchIdx] = current.copy(
-                                received = if (rounded % 1.0 == 0.0) rounded.toLong().toString() else rounded.toString()
-                            )
                             val matchedLine = receipt.lines[matchIdx]
+                            rows[matchIdx] = current.copy(
+                                received = nextScannedReceiptQuantity(
+                                    current.received, matchedLine.expectedQuantity, matchedLine.receivedQuantity,
+                                    matchedLine.id in touchedQuantities
+                                )
+                            )
+                            if (matchedLine.id !in touchedQuantities) touchedQuantities.add(matchedLine.id)
                             scanHint = "Строка №${matchedLine.lineNo}: +1 (итого ${rows[matchIdx].received})"
                             scanCode = ""
                         } else {
@@ -264,7 +275,10 @@ fun ReceiptAcceptance(
                     val unitSuffix = item?.unit?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
                     OutlinedTextField(
                         value = row.received,
-                        onValueChange = { rows[index] = row.copy(received = it) },
+                        onValueChange = {
+                            rows[index] = row.copy(received = it)
+                            if (line.id !in touchedQuantities) touchedQuantities.add(line.id)
+                        },
                         label = { Text("Принято$unitSuffix *") },
                         singleLine = true,
                         isError = row.received.isNotBlank() && parsedReceived == null,

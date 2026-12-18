@@ -246,7 +246,7 @@ class DocumentService(
                 throw ConflictException("Version is not in DRAFT status or was modified concurrently")
             }
             documentRepository.addHistory(versionId, "APPROVED", "DRAFT", "APPROVED", request.reason, currentUser.userId)
-            documentRepository.setDocumentStatus(documentId, "APPROVED")
+            documentRepository.recordVersionApproval(documentId)
             auditService.log(
                 currentUser.userId,
                 "DOCUMENT_VERSION_APPROVE",

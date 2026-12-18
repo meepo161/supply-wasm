@@ -156,11 +156,16 @@ class ProjectRoutesTest {
         val beforeAdd = memberClient.get("/api/projects/${project.id}")
         assertEquals(HttpStatusCode.Forbidden, beforeAdd.status)
 
-        val addResponse = openerClient.post("/api/projects/${project.id}/members") {
-            contentType(ContentType.Application.Json)
-            setBody(stringify(AddProjectMemberRequest(member.id)))
+        repeat(2) {
+            val addResponse = openerClient.post("/api/projects/${project.id}/members") {
+                contentType(ContentType.Application.Json)
+                setBody(stringify(AddProjectMemberRequest(member.id)))
+            }
+            assertEquals(HttpStatusCode.OK, addResponse.status)
         }
-        assertEquals(HttpStatusCode.OK, addResponse.status)
+        val history = openerClient.get("/api/projects/${project.id}/history")
+            .bodyAs<ApiResponse<List<ProjectHistoryEntryDto>>>().data!!
+        assertEquals(1, history.count { it.action == "ADD_MEMBER" })
 
         val afterAdd = memberClient.get("/api/projects/${project.id}")
         assertEquals(HttpStatusCode.OK, afterAdd.status)
@@ -343,6 +348,116 @@ class ProjectRoutesTest {
         assertTrue(response.bodyAsText().contains("TASK"))
         val reread = client.get("/api/projects/${project.id}")
             .bodyAs<ApiResponse<ProjectDto>>().data!!
+        assertEquals(ProjectStatus.PLANNED, reread.status)
+    }
+
+    @Test
+    fun `project with unfinished production order cannot be closed`() = testApp {
+        val admin = jsonClient()
+        val closer = createUserWithRole(
+            admin, "production-closer", "password", "Production Closer",
+            listOf(
+                CreatePermissionRequest("projects", "create"),
+                CreatePermissionRequest("projects", "open"),
+                CreatePermissionRequest("projects", "close")
+            )
+        )
+        val client = loginClient("production-closer", "password")
+        val project = createProject(
+            client, closer.id,
+            plannedStartAt = "2026-01-01T00:00:00Z",
+            plannedEndAt = "2026-12-31T00:00:00Z"
+        )
+        val openResponse = client.post("/api/projects/${project.id}/open") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(OpenProjectRequest("Ready to execute", project.version)))
+        }
+        val opened = openResponse.bodyAs<ApiResponse<ProjectDto>>().data!!
+
+        val dsl = application.getKoin().get<DSLContext>()
+        val modelId = dsl.fetchOne(
+            """INSERT INTO product_models (code, name, development_status, created_by)
+               VALUES (?, 'Closing test model', 'DEVELOPMENT', ?) RETURNING id""",
+            "CLOSE-MODEL-${project.id}", closer.id
+        )!!.get("id", Long::class.java)
+        val revisionId = dsl.fetchOne(
+            """INSERT INTO product_revisions (product_model_id, revision_number, status, approved_by, approved_at, created_by)
+               VALUES (?, '1', 'APPROVED', ?, NOW(), ?) RETURNING id""",
+            modelId, closer.id, closer.id
+        )!!.get("id", Long::class.java)
+        dsl.execute(
+            """INSERT INTO production_orders
+               (number, project_id, product_model_id, bom_revision_id, status, planned_quantity, responsible_id, created_by)
+               VALUES (?, ?, ?, ?, 'IN_PROGRESS', 1, ?, ?)""",
+            "PROD-CLOSE-${project.id}", project.id, modelId, revisionId, closer.id, closer.id
+        )
+
+        val response = client.post("/api/projects/${project.id}/close") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(CloseProjectRequest(version = opened.version)))
+        }
+        assertEquals(HttpStatusCode.Conflict, response.status, response.bodyAsText())
+        assertTrue(response.bodyAsText().contains("PRODUCTION_ORDER"))
+        val reread = client.get("/api/projects/${project.id}").bodyAs<ApiResponse<ProjectDto>>().data!!
+        assertEquals(ProjectStatus.PLANNED, reread.status)
+    }
+
+    @Test
+    fun `project with unfinished purchase order cannot be closed after demand is covered`() = testApp {
+        val admin = jsonClient()
+        val closer = createUserWithRole(
+            admin, "purchase-closer", "password", "Purchase Closer",
+            listOf(
+                CreatePermissionRequest("projects", "create"),
+                CreatePermissionRequest("projects", "open"),
+                CreatePermissionRequest("projects", "close")
+            )
+        )
+        val client = loginClient("purchase-closer", "password")
+        val project = createProject(
+            client, closer.id,
+            plannedStartAt = "2026-01-01T00:00:00Z",
+            plannedEndAt = "2026-12-31T00:00:00Z"
+        )
+        val opened = client.post("/api/projects/${project.id}/open") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(OpenProjectRequest("Ready to execute", project.version)))
+        }.bodyAs<ApiResponse<ProjectDto>>().data!!
+
+        val dsl = application.getKoin().get<DSLContext>()
+        val demandId = dsl.fetchOne(
+            """INSERT INTO demands (number, source_type, project_id, initiator_id, status, approved_by, approved_at, created_by)
+               VALUES (?, 'PROJECT', ?, ?, 'COVERED', ?, NOW(), ?) RETURNING id""",
+            "CLOSE-DEMAND-${project.id}", project.id, closer.id, closer.id, closer.id
+        )!!.get("id", Long::class.java)
+        val supplierId = dsl.fetchOne(
+            """INSERT INTO suppliers (number, name, created_by)
+               VALUES (?, 'Closing test supplier', ?) RETURNING id""",
+            "CLOSE-SUPPLIER-${project.id}", closer.id
+        )!!.get("id", Long::class.java)
+        val offerId = dsl.fetchOne(
+            """INSERT INTO supplier_offers (number, demand_id, supplier_id, valid_until, requested_by, created_by)
+               VALUES (?, ?, ?, CURRENT_DATE + 30, ?, ?) RETURNING id""",
+            "CLOSE-OFFER-${project.id}", demandId, supplierId, closer.id, closer.id
+        )!!.get("id", Long::class.java)
+        val orderId = dsl.fetchOne(
+            """INSERT INTO purchase_orders (number, supplier_id, offer_id, status, responsible_id, approved_by, approved_at, created_by)
+               VALUES (?, ?, ?, 'SENT', ?, ?, NOW(), ?) RETURNING id""",
+            "CLOSE-ORDER-${project.id}", supplierId, offerId, closer.id, closer.id, closer.id
+        )!!.get("id", Long::class.java)
+        dsl.execute(
+            """INSERT INTO purchase_order_demands (purchase_order_id, demand_id, created_by)
+               VALUES (?, ?, ?)""",
+            orderId, demandId, closer.id
+        )
+
+        val response = client.post("/api/projects/${project.id}/close") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(CloseProjectRequest(version = opened.version)))
+        }
+        assertEquals(HttpStatusCode.Conflict, response.status, response.bodyAsText())
+        assertTrue(response.bodyAsText().contains("PURCHASE_ORDER"))
+        val reread = client.get("/api/projects/${project.id}").bodyAs<ApiResponse<ProjectDto>>().data!!
         assertEquals(ProjectStatus.PLANNED, reread.status)
     }
 

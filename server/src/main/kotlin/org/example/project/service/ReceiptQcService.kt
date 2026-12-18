@@ -77,6 +77,12 @@ class ReceiptQcService(
             .where(RECEIPT_LINES.RECEIPT_ID.eq(receiptId))
             .fetch()
             .associateBy { it.id }
+        if (request.lines.map { it.receiptLineId }.toSet().size != request.lines.size) {
+            throw ValidationException("Duplicate QC lines", mapOf("lines" to "duplicate_receipt_line"))
+        }
+        if (request.lines.size != receiptLines.size) {
+            throw ValidationException("All receipt lines must be inspected", mapOf("lines" to "incomplete"))
+        }
 
         var totalAccepted = BigDecimal.ZERO
         var totalRejected = BigDecimal.ZERO
@@ -87,7 +93,7 @@ class ReceiptQcService(
             val acc = parseNonNegative(input.acceptedQty, "acceptedQty")
             val quar = parseNonNegative(input.quarantineQty, "quarantineQty")
             val def = parseNonNegative(input.defectQty, "defectQty")
-            if (acc + quar + def != received) {
+            if ((acc + quar + def).compareTo(received) != 0) {
                 throw ValidationException(
                     "Sum of accepted + quarantine + defect must equal received quantity ($received)",
                     mapOf("lines" to "sum_mismatch")
@@ -108,6 +114,18 @@ class ReceiptQcService(
         }
 
         return dsl.transactionResult(TransactionalCallable {
+            val updated = dsl.update(WMS_RECEIPT_QC)
+                .set(WMS_RECEIPT_QC.STATUS, nextStatus.name)
+                .set(WMS_RECEIPT_QC.INSPECTOR_ID, currentUser.userId)
+                .set(WMS_RECEIPT_QC.INSPECTED_AT, OffsetDateTime.now())
+                .set(WMS_RECEIPT_QC.COMMENT, request.comment?.trim())
+                .set(WMS_RECEIPT_QC.VERSION, WMS_RECEIPT_QC.VERSION.plus(1))
+                .where(WMS_RECEIPT_QC.ID.eq(qc.id))
+                .and(WMS_RECEIPT_QC.STATUS.eq("PENDING"))
+                .execute()
+            if (updated != 1) {
+                throw ConflictException("Quality control is already completed")
+            }
             for ((input, acc, quarDef) in parsedLines) {
                 dsl.update(WMS_RECEIPT_QC_LINES)
                     .set(WMS_RECEIPT_QC_LINES.ACCEPTED_QTY, acc)
@@ -118,15 +136,6 @@ class ReceiptQcService(
                     .and(WMS_RECEIPT_QC_LINES.RECEIPT_LINE_ID.eq(input.receiptLineId))
                     .execute()
             }
-            dsl.update(WMS_RECEIPT_QC)
-                .set(WMS_RECEIPT_QC.STATUS, nextStatus.name)
-                .set(WMS_RECEIPT_QC.INSPECTOR_ID, currentUser.userId)
-                .set(WMS_RECEIPT_QC.INSPECTED_AT, OffsetDateTime.now())
-                .set(WMS_RECEIPT_QC.COMMENT, request.comment?.trim())
-                .set(WMS_RECEIPT_QC.VERSION, WMS_RECEIPT_QC.VERSION.plus(1))
-                .where(WMS_RECEIPT_QC.ID.eq(qc.id))
-                .execute()
-
             auditService.log(
                 currentUser.userId,
                 "QC_INSPECT",
@@ -189,6 +198,9 @@ class ReceiptQcService(
         val value = raw.trim().replace(" ", "").replace(',', '.').toBigDecimalOrNull()
             ?: throw ValidationException("Invalid number for $field", mapOf(field to "invalid"))
         if (value < BigDecimal.ZERO) throw ValidationException("$field must be >= 0", mapOf(field to "negative"))
+        if (value.stripTrailingZeros().scale() > 4) {
+            throw ValidationException("$field must have at most 4 decimal places", mapOf(field to "invalid"))
+        }
         return value
     }
 }

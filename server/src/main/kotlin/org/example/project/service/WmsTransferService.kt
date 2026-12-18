@@ -40,7 +40,7 @@ class WmsTransferService(
     fun ship(id: Long, request: ShipTransferRequest, currentUser: CurrentUser): CommandResponse {
         currentUser.requirePermission("wms", "post")
         val payload = json.encodeToString(ShipTransferRequest.serializer(), request)
-        return executeIdempotent("TRANSFER_SHIP", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser) {
+        return executeIdempotent("TRANSFER_SHIP", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser, id) {
             shipTransfer(id, request, currentUser)
         }
     }
@@ -48,7 +48,7 @@ class WmsTransferService(
     fun markInTransit(id: Long, request: MarkTransferInTransitRequest, currentUser: CurrentUser): CommandResponse {
         currentUser.requirePermission("wms", "post")
         val payload = json.encodeToString(MarkTransferInTransitRequest.serializer(), request)
-        return executeIdempotent("TRANSFER_IN_TRANSIT", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser) {
+        return executeIdempotent("TRANSFER_IN_TRANSIT", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser, id) {
             markTransferInTransit(id, request, currentUser)
         }
     }
@@ -57,7 +57,7 @@ class WmsTransferService(
         currentUser.requirePermission("wms", "post")
         val receivedQuantity = parseQuantity(request.receivedQuantity, "receivedQuantity", allowZero = true)
         val payload = json.encodeToString(ReceiveTransferRequest.serializer(), request)
-        return executeIdempotent("TRANSFER_RECEIVE", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser) {
+        return executeIdempotent("TRANSFER_RECEIVE", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser, id) {
             receiveTransfer(id, request, receivedQuantity, currentUser)
         }
     }
@@ -68,7 +68,7 @@ class WmsTransferService(
             throw ValidationException("Cancel reason is required", mapOf("reason" to "required"))
         }
         val payload = json.encodeToString(CancelTransferRequest.serializer(), request)
-        return executeIdempotent("TRANSFER_CANCEL", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser) {
+        return executeIdempotent("TRANSFER_CANCEL", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser, id) {
             cancelTransfer(id, request, currentUser)
         }
     }
@@ -405,26 +405,29 @@ class WmsTransferService(
         return updated.toDto(transferRepository.listEvents(id))
     }
 
-    // Идемпотентное выполнение: ключ привязан к пользователю, операции и хешу
-    // канонического тела. Повтор с тем же телом возвращает сохранённый ответ,
-    // повтор с другим телом — 409.
+    // У команд после создания идентификатор перемещения находится в URL,
+    // поэтому сверяем его отдельно от хеша тела запроса.
     private fun executeIdempotent(
         operation: String,
         idempotencyKey: String,
         requestPayload: String,
         successStatus: HttpStatusCode,
         currentUser: CurrentUser,
+        transferId: Long? = null,
         work: () -> TransferDto
     ): CommandResponse {
         if (idempotencyKey.isBlank()) {
             throw ValidationException("Idempotency key is required", mapOf("idempotencyKey" to "required"))
         }
         val requestHash = sha256("$operation|$requestPayload")
+        fun matches(hash: String?, savedTransferId: Long?) =
+            hash == requestHash && (transferId == null || transferId == savedTransferId)
+
         try {
             return dsl.transactionResult(TransactionalCallable {
                 val existing = transferRepository.findIdempotency(currentUser.userId, operation, idempotencyKey)
                 if (existing != null) {
-                    if (existing.requestHash != requestHash) {
+                    if (!matches(existing.requestHash, existing.transferId)) {
                         throw ConflictException("Idempotency key was already used with a different request")
                     }
                     return@TransactionalCallable CommandResponse(
@@ -445,7 +448,7 @@ class WmsTransferService(
         } catch (e: DataAccessException) {
             if (e.sqlState() == "23505" && e.message?.contains("uq_wms_idempotency") == true) {
                 val existing = transferRepository.findIdempotency(currentUser.userId, operation, idempotencyKey)
-                if (existing != null && existing.requestHash == requestHash) {
+                if (existing != null && matches(existing.requestHash, existing.transferId)) {
                     return CommandResponse(HttpStatusCode.fromValue(existing.responseStatus), existing.responseBody)
                 }
                 throw ConflictException("Idempotency key was already used with a different request")

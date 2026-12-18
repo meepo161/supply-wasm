@@ -3,7 +3,7 @@ package org.example.project.ui.projects
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import org.example.project.ui.theme.OutlinedTextField
-import androidx.compose.material3.Text
+import org.example.project.ui.theme.SelectableText as Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp

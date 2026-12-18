@@ -179,6 +179,37 @@ class ApprovalRoutesTest {
     }
 
     @Test
+    fun `removing last undecided approver cannot advance a stale route`() = testApp {
+        val admin = jsonClient()
+        createUserWithRole(admin, "rm-creator", "password", "Creator", starterPermissions() + CreatePermissionRequest("approvals", "assign"))
+        val first = createUserWithRole(admin, "rm-first", "password", "First", emptyList())
+        val second = createUserWithRole(admin, "rm-second", "password", "Second", emptyList())
+        val creator = loginClient("rm-creator", "password")
+        val template = createTemplate(
+            loginClient("admin", "admin123"), "DEMAND-STALE-REMOVE",
+            listOf(
+                ApprovalStageInput(1, "Lead", ApprovalDecisionPolicy.ALL, listOf(userAssignee(first.id), userAssignee(second.id))),
+                ApprovalStageInput(2, "Head", ApprovalDecisionPolicy.ANY, listOf(userAssignee(second.id)))
+            )
+        )
+        val demand = createSubmittedDemand(creator)
+        val route = startRoute(creator, template.id, demand.header.id)
+            .bodyAs<ApiResponse<ApprovalRouteDto>>().data!!
+        val decision = decide(loginClient("rm-first", "password"), route.id, ApprovalDecision.APPROVE)
+        assertEquals(HttpStatusCode.OK, decision.status, decision.bodyAsText())
+        val before = decision.bodyAs<ApiResponse<ApprovalRouteDto>>().data!!
+        val stage = before.stages.first()
+        val remaining = stage.assignees.single { it.userId == second.id }
+        bumpDemandVersion(demand.header.id)
+
+        val path = "/api/approvals/routes/${route.id}"
+        val removed = creator.delete("$path/stages/${stage.id}/assignees/${remaining.id}")
+        assertEquals(HttpStatusCode.Conflict, removed.status, removed.bodyAsText())
+        val after = creator.get(path).bodyAs<ApiResponse<ApprovalRouteDto>>().data!!
+        assertEquals(before, after)
+    }
+
+    @Test
     fun `parallel stage ALL requires every assignee and forbids double decision`() = testApp {
         val admin = jsonClient()
         val creator = createUserWithRole(admin, "all-creator", "password", "All Creator", starterPermissions())

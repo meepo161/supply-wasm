@@ -62,7 +62,7 @@ class WmsWriteOffService(
         currentUser.requirePermission("wms", "post")
         val payload = json.encodeToString(WriteOffActionRequest.serializer(), request)
         return executeIdempotent(
-            "WRITE_OFF_POST", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser
+            "WRITE_OFF_POST", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser, id
         ) {
             id to postWriteOff(id, request, currentUser)
         }
@@ -75,7 +75,7 @@ class WmsWriteOffService(
         }
         val payload = json.encodeToString(CancelWriteOffRequest.serializer(), request)
         return executeIdempotent(
-            "WRITE_OFF_CANCEL", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser
+            "WRITE_OFF_CANCEL", request.idempotencyKey, payload, HttpStatusCode.OK, currentUser, id
         ) {
             val cancelled = writeOffRepository.markCancelled(
                 id, request.version, request.reason.trim(), currentUser.userId
@@ -231,6 +231,7 @@ class WmsWriteOffService(
             }
         }
         val total = lines.fold(BigDecimal.ZERO) { acc, line -> acc + line.quantity }
+        requireStorableQuantity(total, "totalQuantity")
         val number = writeOffRepository.generateNumber()
         val order = writeOffRepository.insertWriteOff(
             number = number,
@@ -391,6 +392,7 @@ class WmsWriteOffService(
         if (parsed.signum() <= 0) {
             throw ValidationException("Quantity must be positive", mapOf(field to "not_positive"))
         }
+        requireStorableQuantity(parsed, field)
         return parsed
     }
 
@@ -400,7 +402,15 @@ class WmsWriteOffService(
         if (parsed.signum() < 0) {
             throw ValidationException("Quantity must not be negative", mapOf(field to "negative"))
         }
+        requireStorableQuantity(parsed, field)
         return parsed
+    }
+
+    private fun requireStorableQuantity(value: BigDecimal, field: String) {
+        // NUMERIC(19,4) округляет строки и итог независимо друг от друга.
+        if (value.stripTrailingZeros().scale() > 4 || value.precision().toLong() - value.scale() > 15) {
+            throw ValidationException("Quantity must fit NUMERIC(19,4)", mapOf(field to "invalid"))
+        }
     }
 
     private fun executeIdempotent(
@@ -409,17 +419,20 @@ class WmsWriteOffService(
         requestPayload: String,
         successStatus: HttpStatusCode,
         currentUser: CurrentUser,
+        writeOffId: Long? = null,
         work: () -> Pair<Long, WriteOffDto>
     ): CommandResponse {
         if (idempotencyKey.isBlank()) {
             throw ValidationException("Idempotency key is required", mapOf("idempotencyKey" to "required"))
         }
         val requestHash = sha256("$operation|$requestPayload")
+        fun matches(hash: String?, savedId: Long?) =
+            hash == requestHash && (writeOffId == null || savedId == writeOffId)
         try {
             return dsl.transactionResult(TransactionalCallable {
                 val existing = writeOffRepository.findIdempotency(currentUser.userId, operation, idempotencyKey)
                 if (existing != null) {
-                    if (existing.requestHash != requestHash) {
+                    if (!matches(existing.requestHash, existing.writeOffId)) {
                         throw ConflictException("Idempotency key was already used with a different request")
                     }
                     return@TransactionalCallable CommandResponse(
@@ -441,7 +454,7 @@ class WmsWriteOffService(
         } catch (e: DataAccessException) {
             if (e.sqlState() == "23505" && e.message?.contains("uq_wms_write_off_idempotency") == true) {
                 val existing = writeOffRepository.findIdempotency(currentUser.userId, operation, idempotencyKey)
-                if (existing != null && existing.requestHash == requestHash) {
+                if (existing != null && matches(existing.requestHash, existing.writeOffId)) {
                     return CommandResponse(HttpStatusCode.fromValue(existing.responseStatus), existing.responseBody)
                 }
                 throw ConflictException("Idempotency key was already used with a different request")

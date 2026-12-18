@@ -369,6 +369,12 @@ class TaskRoutesTest {
         )
         val startResponse = workerClient.startResponse(task.id, task.version)
         assertEquals(HttpStatusCode.BadRequest, startResponse.status)
+
+        val acceptResponse = workerClient.acceptResponse(task.id, task.version)
+        assertEquals(HttpStatusCode.BadRequest, acceptResponse.status)
+        val unchanged = workerClient.getTask(task.id)
+        assertEquals(TaskStatus.ASSIGNED, unchanged.status)
+        assertEquals(task.version, unchanged.version)
     }
 
     @Test

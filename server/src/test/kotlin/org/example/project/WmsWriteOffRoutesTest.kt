@@ -259,9 +259,57 @@ class WmsWriteOffRoutesTest {
             setBody(stringify(WriteOffActionRequest(writeOff.version, "post-idem")))
         }
         assertEquals(HttpStatusCode.OK, second.status, second.bodyAsText())
+        assertEquals(first.bodyAsText(), second.bodyAsText())
+
+        suspend fun draft() = createWriteOff(
+            client, warehouse.id, WriteOffReasonType.EXPIRY, "Истёк срок годности", cell.id, nomenclature.id, "4"
+        ).bodyAs<ApiResponse<WriteOffDto>>().data!!
+        val other = draft()
+        assertEquals(writeOff.version, other.version)
+        val reused = client.post("/api/wms/write-offs/${other.id}/post") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(WriteOffActionRequest(other.version, "post-idem")))
+        }
+        assertEquals(HttpStatusCode.Conflict, reused.status, reused.bodyAsText())
+
+        suspend fun cancel(order: WriteOffDto) = client.post("/api/wms/write-offs/${order.id}/cancel") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(CancelWriteOffRequest(order.version, "Ошибка ввода", "cancel-idem")))
+        }
+        val third = draft()
+        assertEquals(other.version, third.version)
+        assertEquals(HttpStatusCode.OK, cancel(other).status)
+        assertEquals(HttpStatusCode.OK, cancel(other).status)
+        assertEquals(HttpStatusCode.Conflict, cancel(third).status)
+        val unchanged = client.get("/api/wms/write-offs/${third.id}").bodyAs<ApiResponse<WriteOffDto>>().data!!
+        assertEquals(WriteOffStatus.DRAFT, unchanged.status)
+        assertEquals(1, countMovements(warehouse.id, nomenclature.id, "WRITE_OFF"))
 
         val stock = getStock(client, warehouse.id, nomenclature.id).first()
         assertQty("6", stock.physicalQty)
+    }
+
+    @Test
+    fun `write-off quantities and limits must be representable without rounding`() = testApp {
+        val admin = jsonClient()
+        createUserWithRole(admin, "keeper", "password", "Keeper User", wmsPermissions())
+        val client = loginClient("keeper", "password")
+        val warehouse = createWarehouse(client, "WH-1")
+        val cell = createLocation(client, warehouse.id, "A-01")
+        val nomenclature = createNomenclature(client, "MAT-1")
+        suspend fun limit(value: String) = client.put("/api/wms/write-off-limit/${warehouse.id}") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(SetWriteOffLimitRequest(value)))
+        }
+        assertEquals(HttpStatusCode.OK, limit("1.00000").status)
+        assertEquals(HttpStatusCode.BadRequest, limit("1.00006").status)
+        suspend fun draft(value: String) = createWriteOff(
+            client, warehouse.id, WriteOffReasonType.DAMAGE, "Повреждение при хранении",
+            cell.id, nomenclature.id, value, key = "precise"
+        )
+        assertEquals(HttpStatusCode.BadRequest, draft("1.00004").status)
+        assertEquals(HttpStatusCode.BadRequest, draft("1000000000000000").status)
+        assertEquals(HttpStatusCode.Created, draft("1.00000").status)
     }
 
     @Test

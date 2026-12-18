@@ -168,6 +168,7 @@ class TaskService(
         if (task.status != "ASSIGNED") {
             throw ConflictException("Task can only be accepted from ASSIGNED status")
         }
+        requireDueDateForWork(task)
         return dsl.transactionResult(org.jooq.TransactionalCallable {
             val updated = taskRepository.accept(id, request.version)
                 ?: throw ConflictException("Task was modified concurrently or invalid status")
@@ -182,9 +183,7 @@ class TaskService(
         if (!isAssignee(task, currentUser) && !currentUser.hasPermission("tasks", "assign_any")) {
             throw ForbiddenException("Only assignee can start the task")
         }
-        if (task.dueDate == null) {
-            throw ValidationException("Due date is required before starting work", mapOf("dueDate" to "required"))
-        }
+        requireDueDateForWork(task)
 
         if (task.status == "IN_PROGRESS") {
             checkVersion(task, request.version)
@@ -448,6 +447,12 @@ class TaskService(
 
         val coexecAndObservers = request.coexecutorIds + request.observerIds
         coexecAndObservers.forEach { validateUserActive(it, "participantId") }
+    }
+
+    private fun requireDueDateForWork(task: TasksRecord) {
+        if (task.dueDate == null) {
+            throw ValidationException("Due date is required before starting work", mapOf("dueDate" to "required"))
+        }
     }
 
     private fun validateAssign(task: TasksRecord, assigneeId: Long, currentUser: CurrentUser) {

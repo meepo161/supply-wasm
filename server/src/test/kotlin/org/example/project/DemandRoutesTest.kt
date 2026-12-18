@@ -52,6 +52,32 @@ class DemandRoutesTest {
     }
 
     @Test
+    fun `procurement does not reserve stock in temporary location`() = testApp {
+        val admin = jsonClient()
+        val user = createUserWithRole(admin, "reserve-temp-buyer", "password", "Buyer",
+            demandCreatorPermissions() + wmsPermissions() + projectPermissions())
+        val client = loginClient("reserve-temp-buyer", "password")
+        val warehouse = createWarehouse(client, "WH-TEMP")
+        val temporary = createLocation(client, warehouse.id, "TEMP-1", StorageLocationPurpose.TEMPORARY)
+        val storage = createLocation(client, warehouse.id, "STORAGE-1")
+        val project = createProject(client, user.id)
+        val material = createNomenclature(client, "TEMP-MAT", NomenclatureType.PURCHASED_COMPONENT)
+        postInitialStock(client, warehouse.id, temporary.id, material.id, "8")
+        postInitialStock(client, warehouse.id, storage.id, material.id, "4")
+        val demand = createManualDemand(client, DemandSourceType.PROJECT, project.id,
+            listOf(DemandLineInput(1, material.id, "10", "pcs")))
+
+        val response = client.post("/api/demands/${demand.header.id}/lines/${demand.lines.single().id}/reserve-stock") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(ReserveDemandStockRequest()))
+        }
+        assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+        val line = response.bodyAs<ApiResponse<DemandDetailDto>>().data!!.lines.single()
+        assertEquals(0, java.math.BigDecimal("4").compareTo(java.math.BigDecimal(line.stockReservedQuantity)))
+        assertEquals(0, java.math.BigDecimal("6").compareTo(java.math.BigDecimal(line.deficitQuantity!!)))
+    }
+
+    @Test
     fun `create manual demand starts approved and can be cancelled`() = testApp {
         val admin = jsonClient()
         val creator = createUserWithRole(
@@ -420,7 +446,12 @@ class DemandRoutesTest {
         return response.bodyAs<ApiResponse<WarehouseDto>>().data!!
     }
 
-    private suspend fun createLocation(client: HttpClient, warehouseId: Long, code: String): StorageLocationDto {
+    private suspend fun createLocation(
+        client: HttpClient,
+        warehouseId: Long,
+        code: String,
+        purpose: StorageLocationPurpose = StorageLocationPurpose.STORAGE
+    ): StorageLocationDto {
         val response = client.post("/api/wms/locations") {
             contentType(ContentType.Application.Json)
             setBody(
@@ -430,7 +461,7 @@ class DemandRoutesTest {
                         code = code,
                         name = "Location $code",
                         kind = StorageLocationKind.CELL,
-                        purpose = StorageLocationPurpose.STORAGE
+                        purpose = purpose
                     )
                 )
             )
