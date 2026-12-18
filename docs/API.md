@@ -207,22 +207,26 @@
 
 ## 6. Коды прав
 
-Право имеет вид `ресурс:действие`; список назначается ролям через `/api/roles`. Каталог кодов, используемых в системе:
+Право имеет вид `ресурс:действие`; список назначается ролям через `/api/roles`. Механизм поддерживает wildcards `*:*` и `ресурс:*`. Ниже — фактический каталог кодов, используемых в системе (проверяется по коду сервера):
 
 | Ресурс | Действия |
 | --- | --- |
-| `projects` | `create`, `read`, `read_any`, `manage_members`, `manage_plan` |
-| `tasks` | `create`, `read`, `read_any`, `manage`, `accept` |
-| `bom` | `read`, `read_any`, `create`, `update`, `approve`, `explode` |
-| `demands` | `create`, `read`, `read_any`, `manage` |
-| `suppliers` | `read`, `read_any`, `create`, `update`, `offer`, `order`, `approve_order`, `manage` |
+| `projects` | `create`, `read`, `read_any`, `update`, `update_any`, `manage_members`, `manage_plan`, `open`, `open_any`, `close`, `close_any` |
+| `tasks` | `create`, `read`, `read_any`, `accept`, `assign_any`, `block_any`, `cancel_any`, `reopen_any`, `review_any`, `update_any`, `write_any`, `system_event` |
+| `bom` | `create`, `update`, `approve`, `delete_draft`, `explode`, `read_any` |
+| `demands` | `create`, `read`, `read_any`, `update`, `approve` |
+| `suppliers` | `read`, `read_any`, `create`, `update`, `offer`, `order`, `approve_order`, `approve_order_any`, `select`, `select_any`, `verify`, `verify_any`, `receive`, `manage` |
+| `purchase_orders` | `create`, `read` |
 | `invoices` | `read`, `manage` |
-| `wms` | `read`, `post`, `manage`, `issue_without_reservation`, `inspect_returns` |
+| `wms` | `read`, `post`, `create`, `reserve`, `manage`, `issue_without_reservation`, `inspect_returns`, `write_off_over_limit` |
 | `production` | `read`, `manage` |
-| `documents` | `read`, `manage` |
-| `users` | `read_any`, `manage` |
-| `departments` | `read`, `manage` |
-| `roles` | `read`, `manage` |
-| `permissions` | `read`, `manage` |
+| `documents` | `read`, `read_any`, `create`, `download`, `approve`, `activate`, `manage` |
+| `attachments` | `manage` |
+| `approvals` | `start`, `assign`, `cancel`, `manage_templates` |
+| `users` | `read_any`, `create`, `update_any`, `activate`, `reset_password`, `manage` |
+| `departments` | `read`, `create`, `update` |
+| `roles` | `read`, `create` |
+| `permissions` | `read`, `create`, `delete` |
+| `audit` | `read` |
 
-Примеры: `wms:read` — просмотр склада; `suppliers:order` — оформление закупочного заказа; `bom:approve` — согласование ревизии спецификации. Сервер проверяет право на каждую операцию; клиент использует те же коды для отображения разделов и кнопок.
+Примеры: `wms:read` — просмотр склада; `suppliers:order` — оформление закупочного заказа; `bom:approve` — согласование ревизии спецификации; `tasks:write_any` — изменение любых задач. Сервер проверяет право на каждую операцию; клиент использует те же коды для отображения разделов и кнопок.
