@@ -230,7 +230,7 @@ class AnalyticsService(
         if (value == null) return ""
         // Защита от CSV formula injection (OWASP): Excel выполняет значения,
         // начинающиеся с =, +, -, @, табуляции или CR — префиксуем их апострофом.
-        val neutralized = if (value.firstOrNull() in CSV_FORMULA_PREFIXES) "'$value" else value
+        val neutralized = if (value.isNotEmpty() && value[0] in CSV_FORMULA_PREFIXES) "'$value" else value
         val escaped = neutralized.replace("\"", "\"\"")
         return "\"$escaped\""
     }
