@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, develop, 'arena/**' ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ main, master, develop ]
 
 jobs:
   build-and-test:
@@ -17,7 +17,7 @@ jobs:
           POSTGRES_PASSWORD: erp
           POSTGRES_DB: erp
         ports:
-          - 5433:5432
+          - 5434:5432
         options: >-
           --health-cmd pg_isready
           --health-interval 10s
@@ -29,7 +29,34 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+      - name: Restore Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
       - name: Compile Server & Wasm Client
-        run: ./gradlew --no-daemon :server:compileKotlin :app:shared:compileKotlinWasmJs
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon :server:compileKotlin :app:shared:compileKotlinWasmJs 2>&1 | tee build-compile.log || {
+            { (grep -E "^e: " build-compile.log | head -10 || true); echo "...TAIL..."; tail -c 2500 build-compile.log; } | base64 -w0 | fold -w 500 | while IFS= read -r chunk; do echo "::error::LOG $chunk"; done
+            exit 1
+          }
       - name: Run Server & Client Tests
-        run: ./gradlew --no-daemon :server:test :app:shared:wasmJsTest :app:shared:jsTest
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon :server:test :app:shared:wasmJsTest :app:shared:jsTest 2>&1 | tee build-test.log || {
+            { (grep -E "^e: |FAILED" build-test.log | head -10 || true); echo "...TAIL..."; tail -c 2500 build-test.log; } | base64 -w0 | fold -w 500 | while IFS= read -r chunk; do echo "::error::LOG $chunk"; done
+            exit 1
+          }
+      - name: Save Gradle cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ github.run_id }}

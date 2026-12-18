@@ -2,6 +2,8 @@ rootProject.name = "KotlinProject"
 
 pluginManagement {
     repositories {
+        mavenCentral()
+        gradlePluginPortal()
         google {
             mavenContent {
                 includeGroupAndSubgroups("androidx")
@@ -9,13 +11,12 @@ pluginManagement {
                 includeGroupAndSubgroups("com.google")
             }
         }
-        mavenCentral()
-        gradlePluginPortal()
     }
 }
 
 dependencyResolutionManagement {
     repositories {
+        mavenCentral()
         google {
             mavenContent {
                 includeGroupAndSubgroups("androidx")
@@ -23,7 +24,6 @@ dependencyResolutionManagement {
                 includeGroupAndSubgroups("com.google")
             }
         }
-        mavenCentral()
     }
 }
 

@@ -25,6 +25,12 @@ class UserRolesRepository(private val dsl: DSLContext) {
             .fetch(USER_ROLES.ROLE_ID)
     }
 
+    fun countUsersWithRole(roleId: Long): Int {
+        return dsl.fetchCount(
+            dsl.selectFrom(USER_ROLES).where(USER_ROLES.ROLE_ID.eq(roleId))
+        )
+    }
+
     fun listRoleIdsByUserIds(userIds: Collection<Long>): Map<Long, List<Long>> {
         if (userIds.isEmpty()) return emptyMap()
         return dsl.select(USER_ROLES.USER_ID, USER_ROLES.ROLE_ID)

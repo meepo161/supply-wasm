@@ -39,6 +39,12 @@ class PermissionRepository(private val dsl: DSLContext) {
         }
     }
 
+    fun deleteByRoleId(roleId: Long): Int {
+        return dsl.deleteFrom(PERMISSIONS)
+            .where(PERMISSIONS.ROLE_ID.eq(roleId))
+            .execute()
+    }
+
     fun findById(id: Long): PermissionsRecord? {
         return dsl.selectFrom(PERMISSIONS)
             .where(PERMISSIONS.ID.eq(id))

@@ -17,3 +17,11 @@ data class CreateRoleRequest(
     val description: String? = null,
     val permissions: List<CreatePermissionRequest> = emptyList()
 )
+
+@Serializable
+data class UpdateRoleRequest(
+    val code: String,
+    val name: String,
+    val description: String? = null,
+    val permissions: List<CreatePermissionRequest> = emptyList()
+)

@@ -153,7 +153,7 @@ class AnalyticsService(
                 sb.appendLine("id,number,area,status,priority,title,due_date")
                 dsl.select(TASKS.ID, TASKS.NUMBER, TASKS.AREA, TASKS.STATUS, TASKS.PRIORITY, TASKS.TITLE, TASKS.DUE_DATE)
                     .from(TASKS).orderBy(TASKS.ID.desc()).limit(1000).fetch().forEach { r ->
-                        sb.appendLine("${r.get(TASKS.ID)},${csv(r.get(TASKS.NUMBER))},${r.get(TASKS.AREA)},${r.get(TASKS.STATUS)},${r.get(TASKS.PRIORITY)},${csv(r.get(TASKS.TITLE))},${r.get(TASKS.DUE_DATE) ?: ""}")
+                        sb.appendLine("${r.get(TASKS.ID)},${csv(r.get(TASKS.NUMBER))},${csv(r.get(TASKS.AREA))},${csv(r.get(TASKS.STATUS))},${csv(r.get(TASKS.PRIORITY))},${csv(r.get(TASKS.TITLE))},${r.get(TASKS.DUE_DATE) ?: ""}")
                     }
             }
             "projects" -> {
@@ -161,7 +161,7 @@ class AnalyticsService(
                 sb.appendLine("id,number,status,type,name,planned_start,planned_end")
                 dsl.select(PROJECTS.ID, PROJECTS.NUMBER, PROJECTS.STATUS, PROJECTS.PROJECT_TYPE, PROJECTS.NAME, PROJECTS.PLANNED_START_AT, PROJECTS.PLANNED_END_AT)
                     .from(PROJECTS).orderBy(PROJECTS.ID.desc()).limit(1000).fetch().forEach { r ->
-                        sb.appendLine("${r.get(PROJECTS.ID)},${csv(r.get(PROJECTS.NUMBER))},${r.get(PROJECTS.STATUS)},${r.get(PROJECTS.PROJECT_TYPE)},${csv(r.get(PROJECTS.NAME))},${r.get(PROJECTS.PLANNED_START_AT) ?: ""},${r.get(PROJECTS.PLANNED_END_AT) ?: ""}")
+                        sb.appendLine("${r.get(PROJECTS.ID)},${csv(r.get(PROJECTS.NUMBER))},${csv(r.get(PROJECTS.STATUS))},${csv(r.get(PROJECTS.PROJECT_TYPE))},${csv(r.get(PROJECTS.NAME))},${r.get(PROJECTS.PLANNED_START_AT) ?: ""},${r.get(PROJECTS.PLANNED_END_AT) ?: ""}")
                     }
             }
             "stock" -> {
@@ -228,7 +228,14 @@ class AnalyticsService(
 
     private fun csv(value: String?): String {
         if (value == null) return ""
-        val escaped = value.replace("\"", "\"\"")
+        // Защита от CSV formula injection (OWASP): Excel выполняет значения,
+        // начинающиеся с =, +, -, @, табуляции или CR — префиксуем их апострофом.
+        val neutralized = if (value.isNotEmpty() && value[0] in CSV_FORMULA_PREFIXES) "'$value" else value
+        val escaped = neutralized.replace("\"", "\"\"")
         return "\"$escaped\""
+    }
+
+    companion object {
+        private val CSV_FORMULA_PREFIXES = setOf('=', '+', '-', '@', '\t', '\r')
     }
 }

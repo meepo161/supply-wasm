@@ -33,5 +33,20 @@ fun Route.roleRoutes(roleService: RoleService) {
             val id = call.parameters["id"]?.toLongOrNull() ?: throw ValidationException("Invalid role id")
             call.respond(HttpStatusCode.OK, ApiResponse.success(roleService.get(id)))
         }
+
+        put("/{id}") {
+            call.requirePermission("roles", "update")
+            val id = call.parameters["id"]?.toLongOrNull() ?: throw ValidationException("Invalid role id")
+            val request = call.receive<UpdateRoleRequest>()
+            val role = roleService.update(id, request, call.currentUser())
+            call.respond(HttpStatusCode.OK, ApiResponse.success(role))
+        }
+
+        delete("/{id}") {
+            call.requirePermission("roles", "delete")
+            val id = call.parameters["id"]?.toLongOrNull() ?: throw ValidationException("Invalid role id")
+            roleService.delete(id, call.currentUser())
+            call.respond(HttpStatusCode.NoContent, ApiResponse.success(Unit))
+        }
     }
 }
