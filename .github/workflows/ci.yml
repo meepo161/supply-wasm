@@ -29,6 +29,15 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+      - name: Restore Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
       - name: Compile Server & Wasm Client
         run: |
           set -o pipefail
@@ -43,3 +52,11 @@ jobs:
             { (grep -E "^e: |FAILED" build-test.log | head -10 || true); echo "...TAIL..."; tail -c 2500 build-test.log; } | base64 -w0 | fold -w 500 | while IFS= read -r chunk; do echo "::error::LOG $chunk"; done
             exit 1
           }
+      - name: Save Gradle cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ github.run_id }}
