@@ -1,43 +1,108 @@
-This is a Kotlin Multiplatform project targeting Web, Server.
+# supply-wasm — ERP / WMS / MES
 
-* [/app/shared](./app/shared/src) is for code that will be shared across your Compose Multiplatform applications.
-  It contains several subfolders:
-  - [commonMain](./app/shared/src/commonMain/kotlin) is for code that’s common for all targets.
-  - Other folders are for Kotlin code that will be compiled for only the platform indicated in the folder name.
-    For example, if you want to use Apple’s CoreCrypto for the iOS part of your Kotlin app,
-    the [iosMain](./app/shared/src/iosMain/kotlin) folder would be the right place for such calls.
-    Similarly, if you want to edit the Desktop (JVM) specific part, the [jvmMain](./app/shared/src/jvmMain/kotlin)
-    folder is the appropriate location.
+Единая корпоративная система управления проектами, задачами, коммуникациями, снабжением, складом и производством.
 
-* [/core](./core/src) is for the code that will be shared between all targets in the project.
-  The most important subfolder is [commonMain](./core/src/commonMain/kotlin). If preferred, you
-  can add code to the platform-specific folders here too.
+Система объединяет сквозной процесс предприятия: от возникновения потребности в материалах до выпуска и приёмки продукции. Проекты, задачи, чаты, документы, спецификации (BOM), закупки и складские операции связаны между собой, имеют историю изменений, ответственных и понятные статусы.
 
-* [/server](./server/src/main/kotlin) is for the Ktor server application.
+**Клиент** — Kotlin Multiplatform с UI на Compose Multiplatform, компилируется в WebAssembly (современные браузеры) и JavaScript (устаревшие браузеры). **Сервер** — Ktor на JVM, база данных PostgreSQL.
 
-### Running the apps
+## Возможности
 
-Use the run configurations provided by the run widget in your IDE's toolbar. You can also use these commands and options:
+| Раздел | Что делает |
+| --- | --- |
+| **Задачи** | Постановка, исполнители, зависимости, приёмка, очереди, чат внутри задачи |
+| **Проекты** | Портфель проектов, состав участников, план (этапы, вехи, риски), история изменений, материальное покрытие |
+| **Чат** | Личные и групповые беседы, треды, реакции, закрепление, отложенные сообщения, присутствие |
+| **Снабжение** | Потребности (заявки), предложения поставщиков, закупочные заказы, поставки, счета, претензии |
+| **Склад (WMS)** | Склады и ячейки, приёмка с контролем качества, перемещения, выдачи и резервы, списания, инвентаризации, серийные номера |
+| **Производство (MES)** | Производственные заказы, маршруты, материалы, инженерные изменения, экземпляры изделий, испытания |
+| **BOM** | Модели изделий, ревизии спецификаций, сравнение, расчёт потребности «взрыв BOM» |
+| **Документы** | Хранилище файлов с версиями, шаблоны документов, вложения к сущностям |
+| **Согласования** | Единый механизм согласований для заявок, заказов и производственных документов |
+| **Аналитика** | Сводные показатели, календарь, очереди руководителя, экспорт в CSV |
+| **Уведомления** | In-app уведомления, web push, настройки громкости и упоминаний |
+| **AI-ассистент** | Диалоговый помощник на базе локальных LLM (Ollama-совместимый провайдер) |
 
-- Server: `./gradlew :server:run`
-- Web app:
-  - Wasm target (faster, modern browsers): `./gradlew :app:webApp:wasmJsBrowserDevelopmentRun`
-  - JS target (slower, supports older browsers): `./gradlew :app:webApp:jsBrowserDevelopmentRun`
+## Технологический стек
 
-### Running tests
+| Компонент | Технология |
+| --- | --- |
+| Язык | Kotlin 2.4 |
+| Клиент | Compose Multiplatform 1.12 (Wasm + JS) |
+| Сервер | Ktor 3.6 (Netty) |
+| DI | Koin |
+| Доступ к данным | jOOQ 3.19 |
+| СУБД | PostgreSQL 16 |
+| Миграции | Flyway 10 |
+| Сериализация | kotlinx.serialization |
+| CI | GitHub Actions (Java 21) |
 
-Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
+## Структура репозитория
 
-- Server tests: `./gradlew :server:test`
-- Web tests:
-  - Wasm target: `./gradlew :app:shared:wasmJsTest`
-  - JS target: `./gradlew :app:shared:jsTest`
+```
+app/shared/     — общий код клиента: экраны, ViewModel, репозитории, DTO-клиенты (commonMain → wasmJsMain/jsMain)
+app/webApp/     — точка входа веб-приложения (webpack dev server)
+app/un7datagrid/— компонент таблицы данных для Compose Web
+core/           — код, общий для клиента и сервера (DTO, утилиты)
+server/         — Ktor-сервер: routes → services → repositories (jOOQ) → PostgreSQL
+docs/           — документация (ТЗ, архитектура, разработка, API)
+scripts/        — демо-данные и нагрузочные скрипты
+```
 
----
+## Быстрый старт
 
-Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html),
-[Compose Multiplatform](https://kotlinlang.org/compose-multiplatform/),
-[Kotlin/Wasm](https://kotl.in/wasm/)…
+**Предпосылки:** JDK 21, Docker, Python 3 (для демо-данных).
 
-We would appreciate your feedback on Compose/Web and Kotlin/Wasm in the public Slack channel [#compose-web](https://slack-chats.kotlinlang.org/c/compose-web).
-If you face any issues, please report them on [YouTrack](https://youtrack.jetbrains.com/newIssue?project=CMP).
+1. Запустите PostgreSQL 16:
+
+   ```bash
+   docker compose up -d
+   ```
+
+   База `erp` будет доступна на `localhost:5434` (пользователь/пароль: `erp`/`erp`).
+
+2. Примените миграции схемы:
+
+   ```bash
+   ./gradlew :server:flywayMigrate
+   ```
+
+3. Запустите сервер (порт 8080):
+
+   ```bash
+   ./gradlew :server:run
+   ```
+
+4. Запустите веб-клиент (порт 8081, отдельным терминалом):
+
+   ```bash
+   ./gradlew :app:webApp:wasmJsBrowserDevelopmentRun   # Wasm, современные браузеры
+   ./gradlew :app:webApp:jsBrowserDevelopmentRun       # JS-фолбэк для старых браузеров
+   ```
+
+   Откройте http://localhost:8081.
+
+5. *(Опционально)* Заполните пустую базу демо-данными:
+
+   ```bash
+   python scripts/seed_demo.py http://localhost:8080
+   ```
+
+   Скрипт создаёт первого администратора (`demo.admin`), сотрудников с ролями, склады и данные по всем разделам. Пароль учётных записей — `Demo-ERP-2026!` (переопределяется `ERP_DEMO_PASSWORD`). **Не запускайте на рабочей базе.**
+
+## Тесты
+
+```bash
+./gradlew :server:test                 # тесты сервера
+./gradlew :app:shared:wasmJsTest       # тесты клиента (Wasm)
+./gradlew :app:shared:jsTest           # тесты клиента (JS)
+```
+
+## Документация
+
+| Документ | Содержание |
+| --- | --- |
+| [docs/TZ.md](docs/TZ.md) | Техническое задание: роли, модули, функциональные требования, статусы реализации |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Архитектура: клиент, сервер, модель данных, realtime, безопасность |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Руководство разработчика: запуск, миграции, тесты, соглашения |
+| [docs/API.md](docs/API.md) | REST API, WebSocket-каналы, права доступа, формат ошибок |
