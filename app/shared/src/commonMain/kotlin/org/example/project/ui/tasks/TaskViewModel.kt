@@ -326,11 +326,11 @@ class TaskViewModel(
             if (form.projectId == null) {
                 return ApiError("VALIDATION_ERROR", "Выберите проект для проектной задачи")
             }
-            if (form.assigneeId == null) {
+            if (form.assigneeId == null && _uiState.value.users.isNotEmpty()) {
                 return ApiError("VALIDATION_ERROR", "Выберите исполнителя")
             }
         }
-        val assigneeId = if (form.area == TaskArea.PERSONAL) currentUserId else form.assigneeId
+        val assigneeId = if (form.area == TaskArea.PERSONAL) currentUserId else (form.assigneeId ?: currentUserId)
         if (assigneeId != null && assigneeId != currentUserId && form.description.isBlank()) {
             return ApiError("VALIDATION_ERROR", "Описание обязательно при назначении задачи другому сотруднику")
         }

@@ -1,5 +1,9 @@
 package org.example.project.ui.tables
 
+import org.example.project.ui.theme.readableAccent
+import org.example.project.ui.theme.SoftButton
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -80,6 +84,33 @@ private enum class GridDensity(val label: String, val rowHeight: Dp, val cellVer
     COMFORTABLE("Свободно", 54.dp, 13.dp)
 }
 
+internal data class GridLabel(val title: String, val subtitle: String) {
+    override fun toString(): String = "$title\n$subtitle"
+}
+
+private fun isQuantity(key: String) = key == "Факт" || key == "Резерв" || key == "Доступно"
+
+private fun minimumWidth(key: String): Float = when {
+    key == "Статус" -> 150f
+    key == "Приоритет" || key == "Срок" -> 118f
+    key == "Номенклатура" || key == "Задача" -> 196f
+    key == "Ед." || key == "№" -> 60f
+    isQuantity(key) -> if (key == "Доступно") 102f else 84f
+    else -> (key.length * 7f + 36f).coerceIn(96f, 190f)
+}
+
+// Shrink only the space above each minimum. Scroll if even the minimums do not fit.
+internal fun fitColumnWidths(preferred: List<Float>, minimum: List<Float>, available: Float): List<Float> {
+    require(preferred.size == minimum.size)
+    val room = available - minimum.sum()
+    if (room <= 0f || preferred.isEmpty()) return minimum
+    val widths = preferred.mapIndexed { i, width -> maxOf(width, minimum[i]) }
+    val total = widths.sum()
+    if (total <= available) return widths.map { it * available / total }
+    val scale = room / (total - minimum.sum())
+    return widths.mapIndexed { i, width -> minimum[i] + (width - minimum[i]) * scale }
+}
+
 private data class GridRow(
     val originalIndex: Int,
     val values: List<Any?>
@@ -113,7 +144,7 @@ fun ErpDataGrid(
     var searchQuery by remember { mutableStateOf("") }
     var sortColumnIndex by remember { mutableStateOf<Int?>(null) }
     var sortDirection by remember { mutableStateOf(SortDirection.NONE) }
-    var selectedOriginalIndex by remember { mutableStateOf<Int?>(null) }
+    var selectedOriginalIndex by remember(data) { mutableStateOf<Int?>(null) }
     var gridDensity by remember(compact) { mutableStateOf(if (compact) GridDensity.COMPACT else GridDensity.STANDARD) }
     var columnsMenuExpanded by remember { mutableStateOf(false) }
 
@@ -184,7 +215,7 @@ fun ErpDataGrid(
 
     Surface(
         shape = outerShape,
-        color = if (isDark) scheme.surfaceContainerLow.copy(alpha = 0.96f) else scheme.surface.copy(alpha = 0.92f),
+        color = if (isDark) scheme.surfaceContainerLow.copy(alpha = 0.96f) else scheme.surface,
         modifier = modifier
             .fillMaxWidth()
             .border(1.dp, scheme.outlineVariant.copy(alpha = if (isDark) 0.85f else 0.6f), outerShape)
@@ -212,7 +243,7 @@ fun ErpDataGrid(
                         },
                         placeholder = {
                             Text(
-                                if (isNarrow) "Поиск..." else "Быстрый поиск по таблице...",
+                                if (isNarrow) "Поиск" else "Поиск по таблице",
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -247,7 +278,7 @@ fun ErpDataGrid(
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodySmall,
                         colors = org.example.project.ui.theme.erpTextFieldColors(),
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.weight(1f).height(44.dp)
                     )
                     } else {
@@ -273,53 +304,34 @@ fun ErpDataGrid(
                             )
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = scheme.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable {
-                                    val entries = GridDensity.entries
-                                    gridDensity = entries[(gridDensity.ordinal + 1) % entries.size]
-                                }
-                        ) {
-                            Text(
-                                text = gridDensity.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Medium,
-                                color = scheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        Box {
+                            var densityMenu by remember { mutableStateOf(false) }
+                            SoftButton(
+                                text = "Плотность",
+                                leadingIcon = ErpIconGlyph.Layers,
+                                onClick = { densityMenu = true }
                             )
+                            DropdownMenu(expanded = densityMenu, onDismissRequest = { densityMenu = false }) {
+                                GridDensity.entries.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = { Text(option.label) },
+                                        leadingIcon = { RadioButton(selected = gridDensity == option, onClick = null) },
+                                        onClick = {
+                                            gridDensity = option
+                                            densityMenu = false
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
 
-                    // Меню колонок
                     Box {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = scheme.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { columnsMenuExpanded = true }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                ErpIcon(
-                                    glyph = ErpIconGlyph.Grid,
-                                    tint = scheme.onSurface,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = if (isNarrow) "${visibleColumnIndices.size}/${columnKeys.size}" else "Колонки (${visibleColumnIndices.size}/${columnKeys.size})",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = scheme.onSurface
-                                )
-                            }
-                        }
+                        SoftButton(
+                            text = if (isNarrow) "Колонки" else "Колонки (${visibleColumnIndices.size}/${columnKeys.size})",
+                            leadingIcon = ErpIconGlyph.Grid,
+                            onClick = { columnsMenuExpanded = true }
+                        )
                     DropdownMenu(
                         expanded = columnsMenuExpanded,
                         onDismissRequest = { columnsMenuExpanded = false }
@@ -368,17 +380,17 @@ fun ErpDataGrid(
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 val containerWidthDp = maxWidth
                 val rowNumColWidth = if (config.isVisibilityRowNumber) 48.dp else 0.dp
-                val rawColumnsTotalDp = visibleColumnIndices.sumOf {
-                    (columnWidthsDp[columnKeys[it]] ?: 140f).toDouble()
-                }.toFloat().dp
-                val minColumnsTotalDp = visibleColumnIndices.sumOf {
-                    maxOf((columnWidthsDp[columnKeys[it]] ?: 140f).toDouble() * 0.65, 96.0)
-                }.toFloat().dp
                 val separatorWidth = if (config.isVisibilityRowNumber) 1.dp else 0.dp
-                val availableForColumns = (containerWidthDp - rowNumColWidth - separatorWidth).coerceAtLeast(0.dp)
-                val targetColumnsTotalDp = maxOf(availableForColumns, minColumnsTotalDp)
-                val scaleFactor = if (rawColumnsTotalDp > 0.dp) targetColumnsTotalDp / rawColumnsTotalDp else 1f
-                val effectiveTableWidth = targetColumnsTotalDp + rowNumColWidth + separatorWidth
+                val available = (containerWidthDp - rowNumColWidth - separatorWidth).value
+                val preferred = visibleColumnIndices.map { columnWidthsDp[columnKeys[it]] ?: 140f }
+                val minimum = visibleColumnIndices.map { minimumWidth(columnKeys[it]) }
+                val widths = fitColumnWidths(preferred, minimum, available)
+                val effectiveTableWidth = widths.sum().dp + rowNumColWidth + separatorWidth
+                val scaleFactor = widths.sum() / preferred.sum().coerceAtLeast(1f)
+                val hasLabels = visibleColumnIndices.any { keyIndex ->
+                    data[columnKeys[keyIndex]]?.firstOrNull { it != null } is GridLabel
+                }
+                val rowHeight = if (hasLabels) gridDensity.rowHeight + 10.dp else gridDensity.rowHeight
                 val hScrollState = rememberScrollState()
 
                 Column(
@@ -424,7 +436,7 @@ fun ErpDataGrid(
 
                         visibleColumnIndices.forEachIndexed { visIdx, colIdx ->
                             val key = columnKeys[colIdx]
-                            val colWidth = ((columnWidthsDp[key] ?: 140f) * scaleFactor).dp
+                            val colWidth = widths[visIdx].dp
                             val isSorted = sortColumnIndex == colIdx && sortDirection != SortDirection.NONE
 
                             Box(
@@ -457,6 +469,7 @@ fun ErpDataGrid(
                                 ) {
                                     Text(
                                         text = key,
+                                        textAlign = if (isQuantity(key)) TextAlign.End else TextAlign.Start,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (isSorted) FontWeight.Bold else FontWeight.SemiBold,
                                         color = if (isSorted) Brand.Indigo else (config.headerRowContentColor ?: scheme.onSurface),
@@ -596,14 +609,14 @@ fun ErpDataGrid(
                                 val baseRowBg = when {
                                     isSelected -> Brand.Indigo.copy(alpha = 0.12f)
                                     hovered -> scheme.onSurface.copy(alpha = 0.045f)
-                                    idxOnPage % 2 == 1 -> config.oddDataRowBackgroundColor ?: scheme.surfaceVariant.copy(alpha = 0.18f)
+                                    idxOnPage % 2 == 1 -> config.oddDataRowBackgroundColor ?: config.dataRowBackgroundColor ?: Color.Transparent
                                     else -> config.evenDataRowBackgroundColor ?: config.dataRowBackgroundColor ?: Color.Transparent
                                 }
 
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(gridDensity.rowHeight)
+                                        .height(rowHeight)
                                         .background(baseRowBg)
                                         .combinedClickable(
                                             interactionSource = interaction,
@@ -648,8 +661,9 @@ fun ErpDataGrid(
 
                                     visibleColumnIndices.forEachIndexed { visIdx, colIdx ->
                                         val key = columnKeys[colIdx]
-                                        val colWidth = ((columnWidthsDp[key] ?: 140f) * scaleFactor).dp
-                                        val cellVal = row.values.getOrNull(colIdx)?.toString()?.trim().orEmpty()
+                                        val colWidth = widths[visIdx].dp
+                                        val value = row.values.getOrNull(colIdx)
+                                        val cellVal = value?.toString()?.trim().orEmpty()
                                         val isEmpty = cellVal.isEmpty() || cellVal == "—" || cellVal == "null"
                                         val cellWidth = if (isSelected && !config.isVisibilityRowNumber && visIdx == 0) colWidth - 3.dp else colWidth
 
@@ -658,8 +672,8 @@ fun ErpDataGrid(
                                                 modifier = Modifier
                                                     .width(cellWidth)
                                                     .fillMaxHeight()
-                                                    .padding(horizontal = 10.dp, vertical = gridDensity.cellVerticalPadding),
-                                                contentAlignment = Alignment.CenterStart
+                                                    .padding(horizontal = 10.dp, vertical = if (hasLabels) 2.dp else gridDensity.cellVerticalPadding),
+                                                contentAlignment = if (isQuantity(key)) Alignment.CenterEnd else Alignment.CenterStart
                                             ) {
                                                 val badgeColor = statusCellColorOrNull(key, cellVal)
                                                 val isOverdueText = (key.contains("срок", ignoreCase = true) ||
@@ -668,7 +682,21 @@ fun ErpDataGrid(
                                                     (cellVal.contains("просроч", ignoreCase = true) ||
                                                         cellVal.contains("истёк", ignoreCase = true) ||
                                                         cellVal.contains("истек", ignoreCase = true))
-                                                if (badgeColor != null) {
+                                                if (hasLabels && key == "Срок" && " (" in cellVal) {
+                                                    val color = if (isOverdueText) readableAccent(Brand.Rose) else scheme.onSurface
+                                                    Column {
+                                                        Text(cellVal.substringBefore(" ("), color = color, style = MaterialTheme.typography.bodyMedium)
+                                                        Text(cellVal.substringAfter(" (").removeSuffix(")"), color = color,
+                                                            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
+                                                } else if (value is GridLabel) {
+                                                    Column {
+                                                        Text(value.title, style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        Text(value.subtitle, style = MaterialTheme.typography.bodySmall,
+                                                            color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
+                                                } else if (badgeColor != null) {
                                                     Surface(
                                                         shape = RoundedCornerShape(999.dp),
                                                         color = badgeColor.copy(alpha = 0.14f)
@@ -677,7 +705,7 @@ fun ErpDataGrid(
                                                             text = cellVal,
                                                             style = MaterialTheme.typography.labelSmall,
                                                             fontWeight = FontWeight.SemiBold,
-                                                            color = badgeColor,
+                                                            color = readableAccent(badgeColor),
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis,
                                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -686,10 +714,10 @@ fun ErpDataGrid(
                                                 } else {
                                                     Text(
                                                         text = if (isEmpty) "—" else cellVal,
-                                                        style = MaterialTheme.typography.bodySmall,
+                                                        style = MaterialTheme.typography.bodyMedium,
                                                         fontWeight = if (isOverdueText || visIdx == 1 || key == "Код" || key == "Номер") FontWeight.Medium else FontWeight.Normal,
                                                         color = when {
-                                                            isOverdueText -> Brand.Rose
+                                                            isOverdueText -> readableAccent(Brand.Rose)
                                                             isEmpty -> scheme.onSurfaceVariant.copy(alpha = 0.6f)
                                                             else -> config.dataRowContentColor ?: scheme.onSurface
                                                         },
@@ -767,7 +795,7 @@ private fun VerticalSeparator(color: Color) {
  */
 private fun defaultColumnWidthDp(columnName: String, values: List<Any?>?): Float {
     val lengths = values.orEmpty().asSequence().take(500)
-        .map { it?.toString()?.length ?: 0 }.sorted().toList()
+        .map { if (it is GridLabel) maxOf(it.title.length, it.subtitle.length) else it?.toString()?.length ?: 0 }.sorted().toList()
     if (lengths.isEmpty()) return defaultColumnWidthByName(columnName)
     val typical = if (lengths.size <= 30) {
         lengths.last()
@@ -792,7 +820,7 @@ private fun defaultColumnWidthByName(columnName: String): Float {
     }
 }
 
-private fun compareCellValues(a: Any?, b: Any?): Int {
+internal fun compareCellValues(a: Any?, b: Any?): Int {
     val sa = a?.toString()?.trim().orEmpty()
     val sb = b?.toString()?.trim().orEmpty()
     if (sa == sb) return 0
@@ -823,7 +851,7 @@ private fun statusCellColorOrNull(columnKey: String, value: String): Color? {
             "в работе", "в производстве", "в закупке", "в пути", "собирается",
             "на согласовании", "на проверке", "отправлен", "отправлена", "опытное производство",
             "к приёмке", "к приемке", "открыт", "открыта", "частично оплачен",
-            "in_progress", "sent", "testing", "high", "высокий"
+            "in_progress", "sent", "testing"
         ) -> Brand.Blue
         v in setOf(
             "черновик", "разработка", "план", "запланирован", "новая", "назначена",
@@ -832,7 +860,7 @@ private fun statusCellColorOrNull(columnKey: String, value: String): Color? {
         v in setOf(
             "на удержании", "ожидание", "ожидает", "доработка", "неполный", "частично",
             "частично принят", "с расхождениями", "не проверен", "ниже минимума",
-            "shortage", "rework", "on_hold", "pending_approval"
+            "high", "высокий", "shortage", "rework", "on_hold", "pending_approval"
         ) -> Brand.Amber
         v in setOf(
             "критический", "критичный", "срочный", "заблокирована", "заблокирован",
@@ -840,7 +868,8 @@ private fun statusCellColorOrNull(columnKey: String, value: String): Color? {
             "не пройден", "снято с производства", "просрочено", "истёк", "истек",
             "critical", "urgent", "blocked", "rejected", "cancelled", "failed"
         ) -> Brand.Rose
-        v in setOf("нет", "закрыта", "закрыт", "архив", "заменена", "заменён", "closed") -> Brand.Violet
+        v in setOf("закрыта", "закрыт", "closed") -> Brand.Teal
+        v in setOf("нет", "архив", "заменена", "заменён") -> Brand.Slate
         else -> null
     }
 }

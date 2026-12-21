@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import org.example.project.ui.theme.SelectableText as Text
+import org.example.project.ui.theme.ErpIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -83,6 +84,8 @@ import org.example.project.ui.theme.SkeletonLine
 @Composable
 fun GlobalSearchBox(
     viewModel: SearchViewModel,
+    focusRequester: FocusRequester,
+    onClose: () -> Unit,
     onOpenTask: (Long) -> Unit,
     onOpenProject: (Long) -> Unit,
     onOpenDocument: (Long) -> Unit = {},
@@ -92,7 +95,6 @@ fun GlobalSearchBox(
     val state by viewModel.uiState.collectAsState()
     var expanded by remember { mutableStateOf(false) }
     val palette = LocalBrandPalette.current
-    val focusRequester = remember { FocusRequester() }
 
     val density = LocalDensity.current
     var fieldWidthPx by remember { mutableStateOf(0) }
@@ -102,23 +104,24 @@ fun GlobalSearchBox(
         expanded = false
         openResult(ref, onOpenTask, onOpenProject, onOpenDocument, onOpenNomenclature)
         viewModel.clear()
+        onClose()
     }
 
-    Box(modifier = modifier.widthIn(max = 460.dp).onSizeChanged { fieldWidthPx = it.width }) {
+    Box(modifier = modifier.onSizeChanged { fieldWidthPx = it.width }) {
         // Поле ввода
         val scheme = MaterialTheme.colorScheme
-        val searchFill = if (palette.isDark) scheme.surfaceContainer else androidx.compose.ui.graphics.Color(0xFFF1F5FA)
-        val searchBorder = if (expanded) scheme.primary else scheme.outline
+        val searchFill = if (palette.isDark) scheme.surfaceContainer else scheme.surfaceContainerLow
+        val searchBorder = if (expanded) scheme.primary else scheme.outlineVariant
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(40.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .background(if (expanded) scheme.surface else searchFill)
                 .border(
                     width = if (expanded) 2.dp else 1.dp,
                     color = searchBorder,
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(10.dp)
                 )
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -132,7 +135,7 @@ fun GlobalSearchBox(
             Box(modifier = Modifier.weight(1f)) {
                 if (state.query.isEmpty()) {
                     Text(
-                        text = "Поиск: задачи, проекты, заказы, склад, сотрудники",
+                        text = "Поиск по системе",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                         maxLines = 1,
@@ -172,6 +175,7 @@ fun GlobalSearchBox(
                                 Key.Escape -> {
                                     expanded = false
                                     viewModel.clear()
+                                    onClose()
                                     true
                                 }
                                 Key.Enter -> {
@@ -190,24 +194,17 @@ fun GlobalSearchBox(
                 )
             }
             if (state.query.isNotEmpty()) {
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.08f))
-                        .clickable {
-                            viewModel.clear()
-                            expanded = false
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    ErpIcon(
-                        glyph = ErpIconGlyph.Close,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(11.dp)
-                    )
-                }
+                Spacer(Modifier.width(6.dp))
+                ErpIconButton(
+                    glyph = ErpIconGlyph.Close,
+                    contentDescription = "Очистить поиск",
+                    onClick = {
+                        viewModel.clear()
+                        expanded = false
+                    },
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(28.dp)
+                )
             }
         }
 

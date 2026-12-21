@@ -16,6 +16,7 @@ import org.example.project.model.CurrentUser
 import org.example.project.realtime.ConversationEventBus
 import org.example.project.repository.ConversationRepository
 import org.jooq.DSLContext
+import org.jooq.exception.DataAccessException
 import org.jooq.impl.DSL
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -142,7 +143,7 @@ class ConversationMessengerService(
         val row = requireAccessible(conversationId, currentUser)
         requireCanWrite(row, currentUser)
         val msg = conversationRepository.findMessageRowById(messageId)
-            ?.takeIf { it.conversationId == conversationId && it.revokedAt == null }
+            ?.takeIf { it.conversationId == conversationId && it.revokedAt == null && it.delivered }
             ?: throw NotFoundException("message", messageId)
         dsl.insertInto(CONVERSATION_PINNED_MESSAGES)
             .set(CONVERSATION_PINNED_MESSAGES.CONVERSATION_ID, conversationId)
@@ -167,18 +168,21 @@ class ConversationMessengerService(
     suspend fun unpinMessage(conversationId: Long, messageId: Long, currentUser: CurrentUser): List<PinnedMessageDto> {
         val row = requireAccessible(conversationId, currentUser)
         requireCanWrite(row, currentUser)
+        val msg = conversationRepository.findMessageRowById(messageId)
+            ?.takeIf { it.conversationId == conversationId }
+            ?: throw NotFoundException("message", messageId)
         dsl.deleteFrom(CONVERSATION_PINNED_MESSAGES)
             .where(CONVERSATION_PINNED_MESSAGES.CONVERSATION_ID.eq(conversationId))
-            .and(CONVERSATION_PINNED_MESSAGES.MESSAGE_ID.eq(messageId))
+            .and(CONVERSATION_PINNED_MESSAGES.MESSAGE_ID.eq(msg.id))
             .execute()
-        val eventId = conversationRepository.appendEvent(conversationId, "EDITED", messageId, currentUser.userId)
+        val eventId = conversationRepository.appendEvent(conversationId, "EDITED", msg.id, currentUser.userId)
         conversationEventBus.publishEvent(
             ConversationEventBus.Event(
                 eventId = eventId,
                 category = "CONVERSATION_MESSAGE",
                 type = "EDITED",
                 conversationId = conversationId,
-                messageId = messageId,
+                messageId = msg.id,
                 actorUserId = currentUser.userId
             )
         )
@@ -341,24 +345,47 @@ class ConversationMessengerService(
         request: SendChatMessageRequest,
         currentUser: CurrentUser
     ): ConversationMessageDto {
-        requireAccessible(conversationId, currentUser)
+        val row = requireAccessible(conversationId, currentUser)
+        if (row.kind == "PROJECT") {
+            requireCanWrite(row, currentUser)
+        }
         val root = conversationRepository.findMessageRowById(rootMessageId)
-            ?.takeIf { it.conversationId == conversationId && it.revokedAt == null }
+            ?.takeIf { it.conversationId == conversationId && it.revokedAt == null && it.delivered }
             ?: throw NotFoundException("message", rootMessageId)
+        if (root.threadRootId != null) {
+            throw ValidationException("Nested threads are not supported", mapOf("messageId" to "invalid"))
+        }
         val content = request.content.trim()
         if (content.isEmpty()) {
             throw ValidationException("Reply content is required", mapOf("content" to "required"))
         }
-        val id = dsl.insertInto(CONVERSATION_MESSAGES)
-            .set(CONVERSATION_MESSAGES.CONVERSATION_ID, conversationId)
-            .set(CONVERSATION_MESSAGES.AUTHOR_ID, currentUser.userId)
-            .set(CONVERSATION_MESSAGES.CONTENT, content)
-            .set(CONVERSATION_MESSAGES.THREAD_ROOT_ID, root.id)
-            .set(CONVERSATION_MESSAGES.IDEMPOTENCY_KEY, request.idempotencyKey.ifBlank { "thr-${UUID.randomUUID()}" })
-            .set(CONVERSATION_MESSAGES.DELIVERED, true)
-            .returning(CONVERSATION_MESSAGES.ID)
-            .fetchOne()!!.get(CONVERSATION_MESSAGES.ID)!!
-        val eventId = conversationRepository.appendEvent(conversationId, "EDITED", root.id, currentUser.userId)
+        val cleanKey = request.idempotencyKey.trim()
+        if (cleanKey.isNotEmpty()) {
+            conversationRepository.findMessageByIdempotencyKey(conversationId, currentUser.userId, cleanKey)?.let {
+                return conversationService.hydrateMessagesForViewer(listOf(it), currentUser.userId).single()
+            }
+        }
+        val effectiveKey = cleanKey.ifEmpty { "thr-${UUID.randomUUID()}" }
+        val (id, eventId) = try {
+            dsl.transactionResult(org.jooq.TransactionalCallable {
+                val insertedId = dsl.insertInto(CONVERSATION_MESSAGES)
+                    .set(CONVERSATION_MESSAGES.CONVERSATION_ID, conversationId)
+                    .set(CONVERSATION_MESSAGES.AUTHOR_ID, currentUser.userId)
+                    .set(CONVERSATION_MESSAGES.CONTENT, content)
+                    .set(CONVERSATION_MESSAGES.THREAD_ROOT_ID, root.id)
+                    .set(CONVERSATION_MESSAGES.IDEMPOTENCY_KEY, effectiveKey)
+                    .set(CONVERSATION_MESSAGES.DELIVERED, true)
+                    .returning(CONVERSATION_MESSAGES.ID)
+                    .fetchOne()!!.get(CONVERSATION_MESSAGES.ID)!!
+                val evId = conversationRepository.appendEvent(conversationId, "EDITED", root.id, currentUser.userId)
+                insertedId to evId
+            })
+        } catch (e: DataAccessException) {
+            if (e.sqlState() != "23505" || cleanKey.isEmpty()) throw e
+            val existing = conversationRepository.findMessageByIdempotencyKey(conversationId, currentUser.userId, cleanKey)
+                ?: throw e
+            return conversationService.hydrateMessagesForViewer(listOf(existing), currentUser.userId).single()
+        }
         conversationEventBus.publishEvent(
             ConversationEventBus.Event(
                 eventId = eventId,
@@ -545,15 +572,16 @@ class ConversationMessengerService(
 
     private fun requireAccessible(conversationId: Long, currentUser: CurrentUser): ConversationRepository.ConversationRow {
         val row = conversationRepository.findById(conversationId) ?: throw NotFoundException("conversation", conversationId)
-        if (!conversationService.canAccess(row, currentUser.userId)) {
+        if (!conversationService.canAccess(row, currentUser)) {
             throw ForbiddenException("Access to conversation denied")
         }
         return row
     }
 
     private fun requireCanWrite(row: ConversationRepository.ConversationRow, currentUser: CurrentUser) {
-        if (!conversationService.canWrite(row, currentUser.userId)) {
-            throw ForbiddenException("Only channel admins can post here")
+        if (!conversationService.canWrite(row, currentUser)) {
+            val msg = if (row.kind == "CHANNEL") "Only channel admins can post here" else "Write access to conversation denied"
+            throw ForbiddenException(msg)
         }
     }
 

@@ -78,7 +78,8 @@ fun HomeScreen(
     onOpenDemand: ((Long) -> Unit)? = null,
     onCreateDemand: (() -> Unit)? = null,
     onNavigateDestination: (String) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenContract: (Long) -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
     var browserNotificationEnabled by remember {
@@ -194,7 +195,7 @@ fun HomeScreen(
                         onTaskClick = { task -> viewModel.openTask(task.id, onOpenTask) },
                         onNotificationClick = { notification ->
                             viewModel.openNotificationEntity(
-                                notification, onOpenTask, onOpenConversation, onOpenProjectChat
+                                notification, onOpenTask, onOpenConversation, onOpenProjectChat, onOpenContract
                             )
                         },
                         onOpenAllNotifications = onOpenNotifications

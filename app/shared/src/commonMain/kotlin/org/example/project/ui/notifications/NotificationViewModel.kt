@@ -141,7 +141,8 @@ class NotificationViewModel(
         onOpenConversation: (Long) -> Unit,
         onOpenProjectChat: (Long) -> Unit,
         onOpenDemand: (Long) -> Unit = {},
-        onOpenPurchaseOrder: (Long, String) -> Unit = { _, _ -> }
+        onOpenPurchaseOrder: (Long, String) -> Unit = { _, _ -> },
+        onOpenContract: (Long) -> Unit = {}
     ) {
         if (pendingOpenJob?.isActive == true) return
         val eventId = BrowserNotifications.consumePendingEventId() ?: return
@@ -156,7 +157,8 @@ class NotificationViewModel(
                             onOpenConversation,
                             onOpenProjectChat,
                             onOpenDemand,
-                            onOpenPurchaseOrder
+                            onOpenPurchaseOrder,
+                            onOpenContract
                         )
                     }
                 }
@@ -176,8 +178,13 @@ class NotificationViewModel(
         onOpenConversation: (Long) -> Unit,
         onOpenProjectChat: (Long) -> Unit,
         onOpenDemand: (Long) -> Unit = {},
-        onOpenPurchaseOrder: (Long, String) -> Unit = { _, _ -> }
+        onOpenPurchaseOrder: (Long, String) -> Unit = { _, _ -> },
+        onOpenContract: (Long) -> Unit = {}
     ) {
+        if (notification.entityType == "PROJECT" && notification.type.startsWith("CONTRACT_")) {
+            onOpenContract(notification.entityId)
+            return
+        }
         if (notification.entityType.equals("CONVERSATION", ignoreCase = true)) {
             _uiState.value = _uiState.value.copy(operationError = null)
             viewModelScope.launch {

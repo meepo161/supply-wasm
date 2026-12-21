@@ -44,16 +44,16 @@ fun ErpFilterChip(
     val accent = scheme.primary
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(8.dp)
 
     val background = when {
         selected && hovered && enabled -> accent.copy(alpha = 0.20f)
-        selected -> accent.copy(alpha = 0.14f)
+        selected -> accent.copy(alpha = 0.10f)
         hovered && enabled -> accent.copy(alpha = 0.07f)
-        else -> scheme.surface.copy(alpha = 0.6f)
+        else -> scheme.surface
     }
     val borderColor = when {
-        selected -> accent.copy(alpha = 0.45f)
+        selected -> accent.copy(alpha = 0.20f)
         hovered && enabled -> accent.copy(alpha = 0.30f)
         else -> scheme.outlineVariant
     }

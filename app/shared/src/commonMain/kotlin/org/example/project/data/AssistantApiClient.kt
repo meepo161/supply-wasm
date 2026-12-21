@@ -7,6 +7,7 @@ import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
@@ -18,13 +19,126 @@ import org.example.project.dto.AssistantConfirmDraftRequestDto
 import org.example.project.dto.AssistantConfirmDraftResponseDto
 import org.example.project.dto.AssistantConversationDetailDto
 import org.example.project.dto.AssistantConversationSummaryDto
+import org.example.project.dto.AssistantDeviceCodePollRequestDto
+import org.example.project.dto.AssistantDeviceCodePollResponseDto
+import org.example.project.dto.AssistantDeviceCodeStartResponseDto
+import org.example.project.dto.AssistantModelsResponseDto
+import org.example.project.dto.AssistantOAuthExchangeRequestDto
+import org.example.project.dto.AssistantOAuthStartResponseDto
+import org.example.project.dto.AssistantSettingsDto
 import org.example.project.dto.AssistantStatusDto
+import org.example.project.dto.UpdateAssistantSettingsRequest
 
 class AssistantApiClient(private val client: HttpClient) : AssistantRepository {
 
     override suspend fun status(): ApiResult<AssistantStatusDto> =
         try {
             val response = client.get("/api/assistant/status")
+            parseResponse(response.status.value, response.body())
+        } catch (e: HttpRequestTimeoutException) {
+            ApiResult.Error(networkError(e.message ?: "Request timeout"))
+        } catch (e: ClientRequestException) {
+            ApiResult.Error(networkError(e.message))
+        } catch (e: Exception) {
+            ApiResult.Error(networkError(e.message ?: "Unexpected error"))
+        }
+
+    override suspend fun listModels(): ApiResult<AssistantModelsResponseDto> =
+        try {
+            val response = client.get("/api/assistant/models")
+            parseResponse(response.status.value, response.body())
+        } catch (e: HttpRequestTimeoutException) {
+            ApiResult.Error(networkError(e.message ?: "Request timeout"))
+        } catch (e: ClientRequestException) {
+            ApiResult.Error(networkError(e.message))
+        } catch (e: Exception) {
+            ApiResult.Error(networkError(e.message ?: "Unexpected error"))
+        }
+
+    override suspend fun getSettings(): ApiResult<AssistantSettingsDto> =
+        try {
+            val response = client.get("/api/assistant/settings")
+            parseResponse(response.status.value, response.body())
+        } catch (e: HttpRequestTimeoutException) {
+            ApiResult.Error(networkError(e.message ?: "Request timeout"))
+        } catch (e: ClientRequestException) {
+            ApiResult.Error(networkError(e.message))
+        } catch (e: Exception) {
+            ApiResult.Error(networkError(e.message ?: "Unexpected error"))
+        }
+
+    override suspend fun updateSettings(request: UpdateAssistantSettingsRequest): ApiResult<AssistantSettingsDto> =
+        try {
+            val response = client.put("/api/assistant/settings") {
+                contentType(ContentType.Application.Json)
+                setBody(request)
+            }
+            parseResponse(response.status.value, response.body())
+        } catch (e: HttpRequestTimeoutException) {
+            ApiResult.Error(networkError(e.message ?: "Request timeout"))
+        } catch (e: ClientRequestException) {
+            ApiResult.Error(networkError(e.message))
+        } catch (e: Exception) {
+            ApiResult.Error(networkError(e.message ?: "Unexpected error"))
+        }
+
+    override suspend fun startDeviceCodeOAuth(): ApiResult<AssistantDeviceCodeStartResponseDto> =
+        try {
+            val response = client.post("/api/assistant/oauth/device/start")
+            parseResponse(response.status.value, response.body())
+        } catch (e: HttpRequestTimeoutException) {
+            ApiResult.Error(networkError(e.message ?: "Request timeout"))
+        } catch (e: ClientRequestException) {
+            ApiResult.Error(networkError(e.message))
+        } catch (e: Exception) {
+            ApiResult.Error(networkError(e.message ?: "Unexpected error"))
+        }
+
+    override suspend fun pollDeviceCodeOAuth(request: AssistantDeviceCodePollRequestDto): ApiResult<AssistantDeviceCodePollResponseDto> =
+        try {
+            val response = client.post("/api/assistant/oauth/device/poll") {
+                contentType(ContentType.Application.Json)
+                setBody(request)
+            }
+            parseResponse(response.status.value, response.body())
+        } catch (e: HttpRequestTimeoutException) {
+            ApiResult.Error(networkError(e.message ?: "Request timeout"))
+        } catch (e: ClientRequestException) {
+            ApiResult.Error(networkError(e.message))
+        } catch (e: Exception) {
+            ApiResult.Error(networkError(e.message ?: "Unexpected error"))
+        }
+
+    override suspend fun startOAuth(): ApiResult<AssistantOAuthStartResponseDto> =
+        try {
+            val response = client.post("/api/assistant/oauth/start")
+            parseResponse(response.status.value, response.body())
+        } catch (e: HttpRequestTimeoutException) {
+            ApiResult.Error(networkError(e.message ?: "Request timeout"))
+        } catch (e: ClientRequestException) {
+            ApiResult.Error(networkError(e.message))
+        } catch (e: Exception) {
+            ApiResult.Error(networkError(e.message ?: "Unexpected error"))
+        }
+
+    override suspend fun exchangeOAuthCode(request: AssistantOAuthExchangeRequestDto): ApiResult<AssistantSettingsDto> =
+        try {
+            val response = client.post("/api/assistant/oauth/exchange") {
+                contentType(ContentType.Application.Json)
+                setBody(request)
+            }
+            parseResponse(response.status.value, response.body())
+        } catch (e: HttpRequestTimeoutException) {
+            ApiResult.Error(networkError(e.message ?: "Request timeout"))
+        } catch (e: ClientRequestException) {
+            ApiResult.Error(networkError(e.message))
+        } catch (e: Exception) {
+            ApiResult.Error(networkError(e.message ?: "Unexpected error"))
+        }
+
+    override suspend fun disconnectOAuth(): ApiResult<AssistantSettingsDto> =
+        try {
+            val response = client.post("/api/assistant/oauth/disconnect")
             parseResponse(response.status.value, response.body())
         } catch (e: HttpRequestTimeoutException) {
             ApiResult.Error(networkError(e.message ?: "Request timeout"))

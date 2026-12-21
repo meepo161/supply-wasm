@@ -141,12 +141,12 @@ fun ConversationCreateDialog(
                         Text("Загрузка справочника сотрудников…")
                     }
                     candidates.isEmpty() && directoryError == null -> Text(
-                        text = "В справочнике нет доступных сотрудников, собеседника выбрать нельзя.",
+                        text = "В справочнике нет доступных сотрудников.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     filteredCandidates.isEmpty() -> Text(
-                        text = "Сотрудники по запросу не найдены. Измените ФИО в строке поиска.",
+                        text = "Сотрудники не найдены. Измените запрос.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -157,7 +157,11 @@ fun ConversationCreateDialog(
                             .verticalScroll(androidx.compose.foundation.rememberScrollState())
                     ) {
                         Text(
-                            text = if (kind == ConversationKind.DIRECT) "Собеседник" else "Участники",
+                            text = when (kind) {
+                                ConversationKind.DIRECT -> "Собеседник"
+                                ConversationKind.CHANNEL -> "Участники (необязательно)"
+                                else -> "Участники"
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

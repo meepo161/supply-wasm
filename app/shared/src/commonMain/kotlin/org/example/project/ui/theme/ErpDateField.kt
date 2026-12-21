@@ -39,7 +39,8 @@ fun ErpDateField(
     label: String,
     modifier: Modifier = Modifier,
     format: DateValueFormat = DateValueFormat.DATE,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    onValidityChange: (Boolean) -> Unit = {}
 ) {
     var text by remember(value) { mutableStateOf(ErpDates.display(value)) }
     var pickerOpen by remember { mutableStateOf(false) }
@@ -50,6 +51,7 @@ fun ErpDateField(
             value = text,
             onValueChange = { input ->
                 text = input
+                onValidityChange(input.isBlank() || ErpDates.parse(input) != null)
                 when {
                     input.isBlank() -> onValueChange("")
                     else -> ErpDates.parse(input)?.let { onValueChange(ErpDates.format(it, format)) }
@@ -57,11 +59,12 @@ fun ErpDateField(
             },
             label = label,
             placeholder = "дд.мм.гггг",
+            isError = invalid,
             supportingText = if (invalid) "Дата в формате дд.мм.гггг" else null,
             enabled = enabled,
             modifier = Modifier.weight(1f)
         )
-        TextButton(onClick = { pickerOpen = true }, enabled = enabled) { Text("Календарь") }
+        ErpIconButton(ErpIconGlyph.Calendar, "Открыть календарь", onClick = { pickerOpen = true }, enabled = enabled)
     }
 
     if (pickerOpen) {
@@ -71,10 +74,11 @@ fun ErpDateField(
         DatePickerDialog(
             onDismissRequest = { pickerOpen = false },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = state.selectedDateMillis != null, onClick = {
                     state.selectedDateMillis?.let { millis ->
                         val date = ErpDates.fromEpochMillis(millis)
                         text = ErpDates.display(date)
+                        onValidityChange(true)
                         onValueChange(ErpDates.format(date, format))
                     }
                     pickerOpen = false

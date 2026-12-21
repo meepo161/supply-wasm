@@ -29,7 +29,7 @@ class WmsIssueService(
     private val dsl: DSLContext
 ) {
 
-    data class CommandResponse(val status: HttpStatusCode, val body: String)
+    data class CommandResponse(val status: HttpStatusCode, val body: String, val replayed: Boolean = false)
 
     // Выдача
 
@@ -790,7 +790,8 @@ class WmsIssueService(
                     }
                     return@TransactionalCallable CommandResponse(
                         HttpStatusCode.fromValue(existing.responseStatus),
-                        existing.responseBody
+                        existing.responseBody,
+                        replayed = true
                     )
                 }
                 val (entityId, dto) = work()
@@ -808,7 +809,7 @@ class WmsIssueService(
             if (e.sqlState() == "23505" && e.message?.contains("uq_wms_issue_idempotency") == true) {
                 val existing = issueRepository.findIdempotency(currentUser.userId, operation, idempotencyKey)
                 if (existing != null && matches(existing.requestHash, existing.entityId)) {
-                    return CommandResponse(HttpStatusCode.fromValue(existing.responseStatus), existing.responseBody)
+                    return CommandResponse(HttpStatusCode.fromValue(existing.responseStatus), existing.responseBody, replayed = true)
                 }
                 throw ConflictException("Idempotency key was already used with a different request")
             }

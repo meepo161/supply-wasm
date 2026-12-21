@@ -168,7 +168,7 @@ class PurchaseOrderViewModel(
 
     /** Имя пользователя по id — только из реально загруженного списка. */
     fun userName(id: Long): String =
-        _uiState.value.users.firstOrNull { it.id == id }?.fullName ?: "пользователь #$id"
+        _uiState.value.users.firstOrNull { it.id == id }?.fullName ?: "Сотрудник"
 
     fun dismissError() = update { it.copy(operationError = null) }
     fun dismissSuccess() = update { it.copy(successMessage = null) }

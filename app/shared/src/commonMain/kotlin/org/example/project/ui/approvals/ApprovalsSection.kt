@@ -9,8 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import org.example.project.ui.theme.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import org.example.project.ui.theme.GlassCard
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -86,14 +85,11 @@ fun ApprovalsSection(
 
     if (state.readDenied) return
 
-    Card(
+    GlassCard(
         modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
-        )
+        contentPadding = 16.dp
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(text = "Согласование", style = MaterialTheme.typography.titleMedium)
@@ -208,7 +204,7 @@ private fun RouteDetail(
                 Column {
                     Text(
                         text = "${decision.createdAt.toShortDateTime()} · " +
-                            (decision.decidedByFullName ?: "ID ${decision.decidedBy}") +
+                            (decision.decidedByFullName ?: "Сотрудник") +
                             " · ${decision.decision.localizedName()} (этап ${decision.stageNo})",
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -224,10 +220,18 @@ private fun RouteDetail(
         }
 
         if (canUserDecideCurrentStage(route, currentUser.id)) {
+            var commentRequiredError by remember(route.id, state.decisionComment) { mutableStateOf(false) }
             OutlinedTextField(
                 value = state.decisionComment,
-                onValueChange = viewModel::updateDecisionComment,
+                onValueChange = {
+                    commentRequiredError = false
+                    viewModel.updateDecisionComment(it)
+                },
                 label = { Text("Комментарий (обязателен при отклонении/возврате)") },
+                isError = commentRequiredError,
+                supportingText = if (commentRequiredError) {
+                    { Text("Укажите причину отклонения или возврата") }
+                } else null,
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 2,
                 enabled = !state.isSubmitting
@@ -238,11 +242,27 @@ private fun RouteDetail(
                     enabled = !state.isSubmitting
                 ) { Text("Согласовать") }
                 OutlinedButton(
-                    onClick = { viewModel.submitDecision(ApprovalDecision.REJECT) },
-                    enabled = !state.isSubmitting
-                ) { Text("Отклонить") }
+                    onClick = {
+                        if (state.decisionComment.isBlank()) {
+                            commentRequiredError = true
+                        } else {
+                            viewModel.submitDecision(ApprovalDecision.REJECT)
+                        }
+                    },
+                    enabled = !state.isSubmitting,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                    )
+                ) { Text("Отклонить", color = MaterialTheme.colorScheme.error) }
                 OutlinedButton(
-                    onClick = { viewModel.submitDecision(ApprovalDecision.RETURN) },
+                    onClick = {
+                        if (state.decisionComment.isBlank()) {
+                            commentRequiredError = true
+                        } else {
+                            viewModel.submitDecision(ApprovalDecision.RETURN)
+                        }
+                    },
                     enabled = !state.isSubmitting
                 ) { Text("Вернуть") }
             }
@@ -268,7 +288,7 @@ private fun StageRow(stage: ApprovalStageDto, isCurrent: Boolean) {
         )
         Text(
             text = "${stage.decisionPolicy.localizedName()}: " +
-                stage.assignees.joinToString(", ") { it.userFullName ?: it.roleName ?: "ID ${it.id}" },
+                stage.assignees.joinToString(", ") { it.userFullName ?: it.roleName ?: "Сотрудник" },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

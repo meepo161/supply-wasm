@@ -57,7 +57,8 @@ fun NotificationScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenDemand: (Long) -> Unit = {},
-    onOpenPurchaseOrder: (Long, String) -> Unit = { _, _ -> }
+    onOpenPurchaseOrder: (Long, String) -> Unit = { _, _ -> },
+    onOpenContract: (Long) -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
     val unread = state.notifications.count { !it.isRead }
@@ -70,11 +71,11 @@ fun NotificationScreen(
     LaunchedEffect(viewModel) {
         BrowserNotifications.setPendingOpenListener {
             viewModel.openPendingNotification(
-                onOpenTask, onOpenConversation, onOpenProjectChat, onOpenDemand, onOpenPurchaseOrder
+                onOpenTask, onOpenConversation, onOpenProjectChat, onOpenDemand, onOpenPurchaseOrder, onOpenContract
             )
         }
         viewModel.openPendingNotification(
-            onOpenTask, onOpenConversation, onOpenProjectChat, onOpenDemand, onOpenPurchaseOrder
+            onOpenTask, onOpenConversation, onOpenProjectChat, onOpenDemand, onOpenPurchaseOrder, onOpenContract
         )
     }
 
@@ -159,7 +160,8 @@ fun NotificationScreen(
                                 onOpenConversation,
                                 onOpenProjectChat,
                                 onOpenDemand,
-                                onOpenPurchaseOrder
+                                onOpenPurchaseOrder,
+                                onOpenContract
                             )
                         }
                     )
@@ -241,6 +243,8 @@ private fun NotificationCard(notification: NotificationDto, onClick: () -> Unit)
 
 private fun localizedNotificationMeta(notification: NotificationDto): String {
     val typeLabel = when (notification.type.uppercase()) {
+        "CONTRACT_SOON" -> "Скоро срок отчёта"
+        "CONTRACT_OVERDUE" -> "Отчёт просрочен"
         "TASK_ASSIGNED" -> "Назначение задачи"
         "TASK_COMMENT", "MENTION" -> "Комментарий / упоминание"
         "APPROVAL_ASSIGNED" -> "Требуется согласование"

@@ -9,7 +9,7 @@ enum class TaskStatusFilter(val label: String, val statuses: List<TaskStatus>) {
     ALL("Все", emptyList()),
     ACTIVE("В работе", listOf(TaskStatus.IN_PROGRESS, TaskStatus.ASSIGNED, TaskStatus.NEW)),
     REVIEW("На приёмке", listOf(TaskStatus.ON_REVIEW)),
-    BLOCKED("Блок", listOf(TaskStatus.BLOCKED, TaskStatus.REWORK)),
+    BLOCKED("Блок / доработка", listOf(TaskStatus.BLOCKED, TaskStatus.REWORK)),
     DONE("Завершённые", listOf(TaskStatus.CLOSED, TaskStatus.CANCELLED))
 }
 

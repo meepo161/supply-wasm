@@ -70,6 +70,7 @@
 | `/api/projects/{id}/documents`, `/attachments` | документы и вложения проекта |
 | `/api/projects/{id}/supply-overview` | обзор материального покрытия |
 | `/api/projects/{id}/change-requests` | заявки на изменение проекта |
+| `/api/project-schedules`, `/api/contract-points` | [График договоров, отчёты и вложения](CONTRACT_SCHEDULE.md) |
 | `/api/project-stages`, `/api/project-milestones`, `/api/project-risks` | план проекта: этапы, вехи, риски |
 
 ### 4.3. Задачи и чат задач

@@ -310,6 +310,7 @@ class TaskViewModelRevocationTest {
         val users = object : org.example.project.data.UserRepository {
             override suspend fun list() = org.example.project.data.ApiResult.Success(emptyList<org.example.project.dto.UserDto>())
             override suspend fun listOptions() = org.example.project.data.ApiResult.Success(emptyList<org.example.project.dto.UserOptionDto>())
+            override suspend fun updateOwnProfile(request: org.example.project.dto.UpdateOwnProfileRequest) = error("unused")
         }
         val projects = object : org.example.project.data.ProjectRepository {
             override suspend fun getSupplyOverview(projectId: Long) = error("unused")
@@ -454,6 +455,7 @@ private fun openGenerationTaskViewModel(
     val users = object : org.example.project.data.UserRepository {
         override suspend fun list() = org.example.project.data.ApiResult.Success(emptyList<org.example.project.dto.UserDto>())
         override suspend fun listOptions() = org.example.project.data.ApiResult.Success(emptyList<org.example.project.dto.UserOptionDto>())
+        override suspend fun updateOwnProfile(request: org.example.project.dto.UpdateOwnProfileRequest) = error("unused")
     }
     val projects = object : org.example.project.data.ProjectRepository {
         override suspend fun getSupplyOverview(projectId: Long) = error("unused")

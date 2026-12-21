@@ -39,6 +39,9 @@ import org.example.project.dto.DemandHeaderDto
 import org.example.project.dto.DocumentDto
 import org.example.project.dto.HandoffProjectSpecRequest
 import org.example.project.dto.ProjectDto
+import org.example.project.dto.ContractCommand
+import org.example.project.dto.ContractScheduleDto
+import org.example.project.dto.ContractSettings
 import org.example.project.dto.ProjectHistoryEntryDto
 import org.example.project.dto.ProjectSummaryDto
 import org.example.project.dto.ProjectSupplyOverviewDto
@@ -46,6 +49,16 @@ import org.example.project.dto.TaskDto
 import org.example.project.dto.TaskStatus
 
 class ProjectApiClient(private val client: HttpClient) : ProjectRepository {
+
+    suspend fun contracts(): ApiResult<List<ContractScheduleDto>> = get("/api/project-schedules")
+
+    suspend fun contract(id: Long): ApiResult<ContractScheduleDto> = get("/api/project-schedules/$id")
+
+    suspend fun saveContract(id: Long, settings: ContractSettings): ApiResult<ContractScheduleDto> =
+        post("/api/project-schedules/$id", settings)
+
+    suspend fun updatePoint(id: Long, position: Int, command: ContractCommand): ApiResult<ContractScheduleDto> =
+        post("/api/project-schedules/$id/points/$position", command)
 
     override suspend fun list(): ApiResult<List<ProjectDto>> = get("/api/projects")
 

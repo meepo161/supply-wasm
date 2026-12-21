@@ -67,14 +67,12 @@ interface SupplierRepository {
         supplierId: Long? = null,
         purchaseOrderId: Long? = null,
         status: SupplierClaimStatus? = null
-    ): ApiResult<List<SupplierClaimDto>> = ApiResult.Success(emptyList())
+    ): ApiResult<List<SupplierClaimDto>>
 
-    suspend fun createClaim(request: CreateSupplierClaimRequest): ApiResult<SupplierClaimDto> =
-        ApiResult.Error(org.example.project.dto.ApiError("NOT_IMPLEMENTED", "Not implemented"))
+    suspend fun createClaim(request: CreateSupplierClaimRequest): ApiResult<SupplierClaimDto>
 
     suspend fun transitionClaim(
         id: Long,
         request: TransitionSupplierClaimRequest
-    ): ApiResult<SupplierClaimDto> =
-        ApiResult.Error(org.example.project.dto.ApiError("NOT_IMPLEMENTED", "Not implemented"))
+    ): ApiResult<SupplierClaimDto>
 }

@@ -55,7 +55,7 @@ fun Route.conversationWebSocketRoutes(
             val conversationId = call.parameters["conversationId"]?.toLongOrNull()
             val conversation = conversationId?.let { conversationRepository.findById(it) }
             if (token == null || user == null || conversation == null ||
-                !conversationService.canAccess(conversation, user.userId)
+                !conversationService.canAccess(conversation, user)
             ) {
                 close(refused)
                 return@webSocket
@@ -70,7 +70,7 @@ fun Route.conversationWebSocketRoutes(
 
             fun revalidate(): Boolean {
                 val freshUser = sessionService.validateSession(token) ?: return false
-                return conversationService.canAccess(conversation, freshUser.userId)
+                return conversationService.canAccess(conversation, freshUser)
             }
 
             suspend fun deliverEventLocked(event: ConversationEventBus.Event) {
@@ -249,7 +249,7 @@ private fun isHandshakeAllowed(
     val user = sessionService.validateSession(token) ?: return false
     val conversationId = call.parameters["conversationId"]?.toLongOrNull() ?: return false
     val conversation = conversationRepository.findById(conversationId) ?: return false
-    return conversationService.canAccess(conversation, user.userId)
+    return conversationService.canAccess(conversation, user)
 }
 
 private fun frameFor(message: ConversationMessageDto, type: String, eventId: Long?): Frame.Text {

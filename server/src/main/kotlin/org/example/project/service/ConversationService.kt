@@ -26,7 +26,10 @@ class ConversationService(
     private val conversationEventMutexes = Array(EVENT_LOCK_STRIPES) { Mutex() }
 
     fun list(currentUser: CurrentUser): List<ConversationDto> =
-        conversationRepository.listForUser(currentUser.userId).map { toDto(it, currentUser.userId) }
+        conversationRepository.listForUser(
+            currentUser.userId,
+            canReadAnyProjects = currentUser.hasPermission("projects", "read_any")
+        ).map { toDto(it, currentUser) }
 
     fun create(request: CreateConversationRequest, currentUser: CurrentUser): Pair<ConversationDto, Boolean> =
         when (request.kind) {
@@ -52,7 +55,7 @@ class ConversationService(
             throw ValidationException("Member not found or inactive", mapOf("memberIds" to "invalid"))
         }
         val directKey = listOf(currentUser.userId, otherId).sorted().joinToString(":")
-        conversationRepository.findByDirectKey(directKey)?.let { return toDto(it) to false }
+        conversationRepository.findByDirectKey(directKey)?.let { return toDto(it, currentUser) to false }
         val row = try {
             dsl.transactionResult(org.jooq.TransactionalCallable {
                 val id = conversationRepository.insertConversation(
@@ -75,9 +78,9 @@ class ConversationService(
             })
         } catch (e: DataAccessException) {
             if (e.sqlState() != "23505") throw e
-            return (conversationRepository.findByDirectKey(directKey)?.let { toDto(it) } ?: throw e) to false
+            return (conversationRepository.findByDirectKey(directKey)?.let { toDto(it, currentUser) } ?: throw e) to false
         }
-        return toDto(row) to true
+        return toDto(row, currentUser) to true
     }
 
     private fun createGroup(request: CreateConversationRequest, currentUser: CurrentUser): Pair<ConversationDto, Boolean> {
@@ -114,7 +117,7 @@ class ConversationService(
             )
             conversationRepository.findById(id)!!
         })
-        return toDto(row, currentUser.userId) to true
+        return toDto(row, currentUser) to true
     }
 
     private fun createChannel(request: CreateConversationRequest, currentUser: CurrentUser): Pair<ConversationDto, Boolean> {
@@ -146,13 +149,13 @@ class ConversationService(
             )
             conversationRepository.findById(id)!!
         })
-        return toDto(row, currentUser.userId) to true
+        return toDto(row, currentUser) to true
     }
 
     fun get(id: Long, currentUser: CurrentUser): ConversationDto {
         val row = conversationRepository.findById(id) ?: throw NotFoundException("conversation", id)
         requireAccess(row, currentUser)
-        return toDto(row, currentUser.userId)
+        return toDto(row, currentUser)
     }
 
     fun listMessages(
@@ -242,6 +245,7 @@ class ConversationService(
         try {
             val row = conversationRepository.findById(id) ?: throw NotFoundException("conversation", id)
             requireAccess(row, currentUser)
+            requireWrite(row, currentUser)
             if (request.content.isBlank() && files.isEmpty()) {
                 throw ValidationException("Message content is required", mapOf("content" to "required"))
             }
@@ -249,10 +253,12 @@ class ConversationService(
                 throw ValidationException("Idempotency key is required", mapOf("idempotencyKey" to "required"))
             }
             return orderedConversationEvent(id) {
-                accessibleConversation(id, currentUser)
+                val lockedAccessRow = accessibleConversation(id, currentUser)
+                requireWrite(lockedAccessRow, currentUser)
                 val result = try {
             dsl.transactionResult(org.jooq.TransactionalCallable {
                 val currentRow = accessibleConversation(id, currentUser)
+                requireWrite(currentRow, currentUser)
                 val existing = conversationRepository.findMessageByIdempotencyKey(
                     id, currentUser.userId, request.idempotencyKey
                 )
@@ -352,6 +358,7 @@ class ConversationService(
         currentUser: CurrentUser
     ): List<ReactionSummaryDto> {
         val conversation = accessibleConversation(conversationId, currentUser)
+        requireWrite(conversation, currentUser)
         val cleanEmoji = emoji.trim()
         if (cleanEmoji !in ALLOWED_EMOJI) {
             throw ValidationException("Invalid emoji", mapOf("emoji" to "not_allowed"))
@@ -359,9 +366,9 @@ class ConversationService(
         val message = messageInConversation(conversationId, messageId)
         if (message.revokedAt != null) throw ConflictException("Revoked message cannot be reacted to")
         return orderedConversationEvent(conversationId) {
-            accessibleConversation(conversationId, currentUser)
+            requireWrite(accessibleConversation(conversationId, currentUser), currentUser)
             val (_, eventId) = dsl.transactionResult(org.jooq.TransactionalCallable {
-                accessibleConversation(conversationId, currentUser)
+                requireWrite(accessibleConversation(conversationId, currentUser), currentUser)
                 val currentMessage = messageInConversation(conversationId, messageId)
                 if (currentMessage.revokedAt != null) throw ConflictException("Revoked message cannot be reacted to")
                 val changed = conversationRepository.toggleReaction(messageId, currentUser.userId, cleanEmoji)
@@ -396,7 +403,7 @@ class ConversationService(
         request: EditMessageRequest,
         currentUser: CurrentUser
     ): ConversationMessageDto {
-        accessibleConversation(conversationId, currentUser)
+        requireWrite(accessibleConversation(conversationId, currentUser), currentUser)
         val content = request.content.trim()
         if (content.isEmpty()) {
             throw ValidationException("Message content is required", mapOf("content" to "required"))
@@ -404,9 +411,9 @@ class ConversationService(
         val expectedVersion = request.version
             ?: throw ValidationException("Message version is required", mapOf("version" to "required"))
         return orderedConversationEvent(conversationId) {
-            accessibleConversation(conversationId, currentUser)
+            requireWrite(accessibleConversation(conversationId, currentUser), currentUser)
             val (updated, eventId) = dsl.transactionResult(org.jooq.TransactionalCallable {
-                accessibleConversation(conversationId, currentUser)
+                requireWrite(accessibleConversation(conversationId, currentUser), currentUser)
                 val message = messageInConversation(conversationId, messageId)
             if (message.authorId != currentUser.userId) throw ForbiddenException("Only message author can edit it")
             if (message.revokedAt != null) throw ConflictException("Revoked message cannot be edited")
@@ -435,11 +442,11 @@ class ConversationService(
     }
 
     suspend fun revokeMessage(conversationId: Long, messageId: Long, currentUser: CurrentUser): ConversationMessageDto {
-        accessibleConversation(conversationId, currentUser)
+        requireWrite(accessibleConversation(conversationId, currentUser), currentUser)
         return orderedConversationEvent(conversationId) {
-            accessibleConversation(conversationId, currentUser)
+            requireWrite(accessibleConversation(conversationId, currentUser), currentUser)
             val (revoked, eventId) = dsl.transactionResult(org.jooq.TransactionalCallable {
-                accessibleConversation(conversationId, currentUser)
+                requireWrite(accessibleConversation(conversationId, currentUser), currentUser)
                 val message = messageInConversation(conversationId, messageId)
             if (message.authorId != currentUser.userId) throw ForbiddenException("Only message author can revoke it")
             if (message.revokedAt != null) throw ConflictException("Message is already revoked")
@@ -482,16 +489,18 @@ class ConversationService(
         val target = conversationRepository.findById(request.targetId)
             ?: throw NotFoundException("conversation", request.targetId)
         requireAccess(target, currentUser)
+        requireWrite(target, currentUser)
         if (target.kind != request.targetKind.name) {
             throw ValidationException("Target kind does not match conversation", mapOf("targetId" to "invalid"))
         }
         return orderedConversationEvent(target.id) {
             accessibleConversation(sourceConversationId, currentUser)
-            accessibleConversation(target.id, currentUser)
+            requireWrite(accessibleConversation(target.id, currentUser), currentUser)
             val result = try {
                 dsl.transactionResult(org.jooq.TransactionalCallable {
                     accessibleConversation(sourceConversationId, currentUser)
                     val currentTarget = accessibleConversation(target.id, currentUser)
+                    requireWrite(currentTarget, currentUser)
                     val currentSource = messageInConversation(sourceConversationId, messageId)
                     if (currentSource.revokedAt != null) throw ConflictException("Revoked message cannot be forwarded")
                     val existing = conversationRepository.findMessageByIdempotencyKey(
@@ -601,7 +610,7 @@ class ConversationService(
         ) {
             throw ForbiddenException("Access to project chat denied")
         }
-        conversationRepository.findByProjectId(projectId)?.let { return toDto(it) }
+        conversationRepository.findByProjectId(projectId)?.let { return toDto(it, currentUser) }
         val row = try {
             dsl.transactionResult(org.jooq.TransactionalCallable {
                 val id = conversationRepository.insertConversation(
@@ -624,13 +633,22 @@ class ConversationService(
             if (e.sqlState() != "23505") throw e
             conversationRepository.findByProjectId(projectId) ?: throw e
         }
-        return toDto(row)
+        return toDto(row, currentUser)
     }
 
     fun canAccess(row: ConversationRepository.ConversationRow, userId: Long): Boolean = when (row.kind) {
         "PROJECT" -> row.projectId != null && conversationRepository.isProjectMemberOrOwner(row.projectId, userId)
         "TASK" -> false
         else -> conversationRepository.isParticipant(row.id, userId)
+    }
+
+    fun canAccess(row: ConversationRepository.ConversationRow, currentUser: CurrentUser): Boolean = when (row.kind) {
+        "PROJECT" -> row.projectId != null && (
+            currentUser.hasPermission("projects", "read_any") ||
+                conversationRepository.isProjectMemberOrOwner(row.projectId, currentUser.userId)
+            )
+        "TASK" -> false
+        else -> conversationRepository.isParticipant(row.id, currentUser.userId)
     }
 
     fun canWrite(row: ConversationRepository.ConversationRow, userId: Long): Boolean = when (row.kind) {
@@ -641,12 +659,23 @@ class ConversationService(
     fun canWrite(row: ConversationRepository.ConversationRow, currentUser: CurrentUser): Boolean =
         when (row.kind) {
             "CHANNEL" -> currentUser.hasPermission("users", "manage") || conversationRepository.isChannelWriter(row.id, currentUser.userId)
-            else -> canAccess(row, currentUser.userId)
+            "PROJECT" -> row.projectId != null && (
+                currentUser.hasPermission("projects", "update_any") ||
+                    currentUser.hasPermission("projects", "manage_members") ||
+                    conversationRepository.isProjectMemberOrOwner(row.projectId, currentUser.userId)
+                )
+            else -> canAccess(row, currentUser)
         }
 
     private fun requireAccess(row: ConversationRepository.ConversationRow, currentUser: CurrentUser) {
-        if (!canAccess(row, currentUser.userId)) {
+        if (!canAccess(row, currentUser)) {
             throw ForbiddenException("Access to conversation denied")
+        }
+    }
+
+    private fun requireWrite(row: ConversationRepository.ConversationRow, currentUser: CurrentUser) {
+        if (!canWrite(row, currentUser)) {
+            throw ForbiddenException("Write access to conversation denied")
         }
     }
 
@@ -696,7 +725,7 @@ class ConversationService(
         return mentioned.toList()
     }
 
-    private fun toDto(row: ConversationRepository.ConversationRow, viewerId: Long? = null): ConversationDto {
+    private fun toDto(row: ConversationRepository.ConversationRow, viewer: CurrentUser? = null): ConversationDto {
         val members = when (row.kind) {
             "PROJECT" -> conversationRepository.listProjectMembersWithOwner(row.projectId!!)
             else -> conversationRepository.listParticipantMembers(row.id)
@@ -707,7 +736,7 @@ class ConversationService(
             kind = ConversationKind.valueOf(row.kind),
             title = row.title,
             projectId = row.projectId,
-            canWrite = if (viewerId != null) canWrite(row, viewerId) else true,
+            canWrite = if (viewer != null) canWrite(row, viewer) else true,
             isSavedMessages = row.isSavedMessages,
             description = row.description,
             members = members.map { ConversationMemberDto(it.first, it.second) },

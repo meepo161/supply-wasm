@@ -4,6 +4,7 @@ import org.example.project.ui.userText
 import org.example.project.ui.userTitle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import org.example.project.ui.theme.OutlinedTextField
@@ -61,22 +63,25 @@ import org.example.project.ui.theme.SoftButton
  */
 private object LoginDraft {
     var login by mutableStateOf("")
+    var rememberMe by mutableStateOf(false)
 }
 
-/** Забывает введённый логин (при выходе из системы). */
+/** Забывает введённый логин и состояние «Запомнить меня» (при выходе из системы). */
 fun clearLoginDraft() {
     LoginDraft.login = ""
+    LoginDraft.rememberMe = false
 }
 
 @Composable
 fun LoginScreen(
     state: AuthUiState,
-    onLogin: (login: String, password: String) -> Unit,
+    onLogin: (login: String, password: String, rememberMe: Boolean) -> Unit,
     onBootstrap: (login: String, password: String, fullName: String) -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var login by LoginDraft::login
+    var rememberMe by LoginDraft::rememberMe
     var password by remember { mutableStateOf("") }
     var showBootstrap by remember { mutableStateOf(false) }
     var bootstrapLogin by remember { mutableStateOf("") }
@@ -164,10 +169,35 @@ fun LoginScreen(
                                 imeAction = ImeAction.Done,
                                 onDone = {
                                     if (login.isNotBlank() && password.isNotBlank()) {
-                                        onLogin(login, password)
+                                        onLogin(login, password, rememberMe)
                                     }
                                 }
                             )
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(enabled = !state.isLoading) {
+                                        rememberMe = !rememberMe
+                                    }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = rememberMe,
+                                    onCheckedChange = if (!state.isLoading) {
+                                        { rememberMe = it }
+                                    } else null,
+                                    enabled = !state.isLoading
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Запомнить меня на 30 дней",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
 
                             state.error?.let { error -> ErrorBanner(error) }
                             if (state.passwordChangeSuccess) {
@@ -190,7 +220,7 @@ fun LoginScreen(
 
                             GradientButton(
                                 text = if (state.isLoading) "Подключаемся…" else "Войти в систему",
-                                onClick = { onLogin(login, password) },
+                                onClick = { onLogin(login, password, rememberMe) },
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = !state.isLoading && login.isNotBlank() && password.isNotBlank(),
                             )
@@ -382,7 +412,7 @@ private fun AppTextField(
         visualTransformation = if (isPassword && !passwordVisible) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         keyboardOptions = KeyboardOptions(imeAction = imeAction),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(6.dp),
         colors = org.example.project.ui.theme.erpTextFieldColors(),
         modifier = Modifier.fillMaxWidth()
     )

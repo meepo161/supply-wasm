@@ -1,5 +1,6 @@
 package org.example.project.ui.analytics
 
+import org.example.project.ui.theme.ErpFormRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -449,7 +450,7 @@ fun AnalyticsScreen(modifier: Modifier = Modifier) {
                                 onValueChange = { cpName = it },
                                 label = "Наименование"
                             )
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            ErpFormRow {
                                 org.example.project.ui.theme.ErpTextField(
                                     value = cpInn,
                                     onValueChange = { cpInn = it },

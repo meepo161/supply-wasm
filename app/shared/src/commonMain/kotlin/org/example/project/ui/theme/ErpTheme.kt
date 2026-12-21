@@ -32,11 +32,11 @@ private val LightColors = lightColorScheme(
     onError = Color.White,
     errorContainer = Color(0xFFFBE3E1),
     onErrorContainer = Color(0xFF5C0B07),
-    background = Color(0xFFE7EDF5),
+    background = Color(0xFFF6F8FB),
     onBackground = Brand.Ink,
     surface = Color(0xFFFFFFFF),
     onSurface = Brand.Ink,
-    surfaceVariant = Color(0xFFE3E9F2),
+    surfaceVariant = Color(0xFFEDF1F6),
     onSurfaceVariant = Color(0xFF475569),
     surfaceContainerLowest = Color(0xFFFFFFFF),
     surfaceContainerLow = Color(0xFFF3F6FA),
@@ -44,7 +44,7 @@ private val LightColors = lightColorScheme(
     surfaceContainerHigh = Color(0xFFE2E8F0),
     surfaceContainerHighest = Color(0xFFD5DEE9),
     outline = Color(0xFF94A3B8),
-    outlineVariant = Color(0xFFC5D0DF),
+    outlineVariant = Color(0xFFDCE3ED),
     inverseSurface = Color(0xFF1A2330),
     inverseOnSurface = Color(0xFFEEF1F5),
     scrim = Color(0x8010151C)
@@ -98,20 +98,16 @@ private val AppTypography = Typography(
     titleMedium = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold),
     titleSmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.sp),
     bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal),
-    bodyMedium = TextStyle(fontSize = 13.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
     bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal),
     labelLarge = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
-    labelMedium = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp),
-    labelSmall = TextStyle(fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp)
+    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp),
+    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp)
 )
 
-/**
- * Сдержанные скругления: 4 dp у бирок и полей, 6-8 dp у кнопок и карточек,
- * 12 dp только у диалогов. Форма различает тип элемента, а не украшает его.
- */
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(8.dp),
     large = RoundedCornerShape(10.dp),
     extraLarge = RoundedCornerShape(12.dp)

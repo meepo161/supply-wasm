@@ -24,6 +24,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import kotlinx.coroutines.launch
 import org.example.project.data.ApiResult
 import org.example.project.data.SupplierInvoiceRepository
@@ -172,6 +177,35 @@ fun ReceiptAcceptance(
         }
         var scanCode by remember(receipt.id) { mutableStateOf("") }
         var scanHint by remember(receipt.id) { mutableStateOf<String?>(null) }
+        var scanHintIsError by remember(receipt.id) { mutableStateOf(false) }
+        val applyScan: () -> Unit = {
+            val q = scanCode.trim()
+            if (q.isNotEmpty()) {
+                val matchIdx = receipt.lines.indexOfFirst { line ->
+                    val item = nomenclature.firstOrNull { it.id == line.nomenclatureId }
+                    line.nomenclatureCode.equals(q, ignoreCase = true) ||
+                        item?.code.equals(q, ignoreCase = true) ||
+                        item?.barcodes?.any { it.barcode.equals(q, ignoreCase = true) } == true
+                }
+                if (matchIdx >= 0) {
+                    val current = rows[matchIdx]
+                    val matchedLine = receipt.lines[matchIdx]
+                    rows[matchIdx] = current.copy(
+                        received = nextScannedReceiptQuantity(
+                            current.received, matchedLine.expectedQuantity, matchedLine.receivedQuantity,
+                            matchedLine.id in touchedQuantities
+                        )
+                    )
+                    if (matchedLine.id !in touchedQuantities) touchedQuantities.add(matchedLine.id)
+                    scanHint = "Строка №${matchedLine.lineNo}: +1 (итого ${rows[matchIdx].received})"
+                    scanHintIsError = false
+                    scanCode = ""
+                } else {
+                    scanHint = "Позиция с кодом «$q» не найдена в приёмке"
+                    scanHintIsError = true
+                }
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -179,43 +213,43 @@ fun ReceiptAcceptance(
         ) {
             OutlinedTextField(
                 value = scanCode,
-                onValueChange = { scanCode = it },
-                label = { Text("Штрихкод / код позиции (+1 к приёмке)") },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            OutlinedButton(
-                onClick = {
-                    val q = scanCode.trim()
-                    if (q.isNotEmpty()) {
-                        val matchIdx = receipt.lines.indexOfFirst { line ->
-                            val item = nomenclature.firstOrNull { it.id == line.nomenclatureId }
-                            line.nomenclatureCode.equals(q, ignoreCase = true) ||
-                                item?.code.equals(q, ignoreCase = true) ||
-                                item?.barcodes?.any { it.barcode.equals(q, ignoreCase = true) } == true
-                        }
-                        if (matchIdx >= 0) {
-                            val current = rows[matchIdx]
-                            val matchedLine = receipt.lines[matchIdx]
-                            rows[matchIdx] = current.copy(
-                                received = nextScannedReceiptQuantity(
-                                    current.received, matchedLine.expectedQuantity, matchedLine.receivedQuantity,
-                                    matchedLine.id in touchedQuantities
-                                )
-                            )
-                            if (matchedLine.id !in touchedQuantities) touchedQuantities.add(matchedLine.id)
-                            scanHint = "Строка №${matchedLine.lineNo}: +1 (итого ${rows[matchIdx].received})"
-                            scanCode = ""
-                        } else {
-                            scanHint = "Позиция с кодом «$q» не найдена в приёмке"
-                        }
+                onValueChange = {
+                    scanCode = it
+                    if (scanHintIsError) {
+                        scanHint = null
+                        scanHintIsError = false
                     }
                 },
+                label = { Text("Штрихкод / код позиции (+1 к приёмке)") },
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                    onDone = { applyScan() }
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.Enter) {
+                            applyScan()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+            )
+            OutlinedButton(
+                onClick = applyScan,
                 enabled = scanCode.isNotBlank()
             ) { Text("+1") }
         }
         scanHint?.let { hint ->
-            Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Text(
+                hint,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (scanHintIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+            )
         }
         val commonLocationId = rows.map { it.locationId }.distinct().singleOrNull()
         val firstSelectedLocation = rows.firstNotNullOfOrNull { r ->
@@ -323,11 +357,13 @@ fun ReceiptAcceptance(
         var missingLocOrQty = false
         var missingReason = false
         var missingLot = false
+        var discrepancyCount = 0
         receipt.lines.forEachIndexed { idx, line ->
             val row = rows.getOrNull(idx)
             val parsedReceived = row?.received?.trim()?.replace(',', '.')?.toDoubleOrNull()
             val parsedExpected = line.expectedQuantity.trim().replace(',', '.').toDoubleOrNull()
             val differs = parsedReceived != null && parsedExpected != null && parsedReceived != parsedExpected
+            if (differs) discrepancyCount++
             val item = nomenclature.firstOrNull { it.id == line.nomenclatureId }
             if (row == null || row.locationId == null || parsedReceived == null || parsedReceived < 0.0) {
                 missingLocOrQty = true
@@ -347,6 +383,8 @@ fun ReceiptAcceptance(
                 discrepancyReason = it.reason.trim().ifEmpty { null }
             )
         }
+        var confirmPostPayload by remember { mutableStateOf<List<AcceptReceiptLineInput>?>(null) }
+
         // Подсказка стоит рядом с кнопкой, а не под формой: именно здесь выясняется, почему действие недоступно.
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -356,7 +394,7 @@ fun ReceiptAcceptance(
             if (onSaveAndPost != null) {
                 Button(
                     enabled = ready && !isBusy,
-                    onClick = { onSaveAndPost(payload) },
+                    onClick = { confirmPostPayload = payload },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Gradients.Emerald.first(),
                         contentColor = Color.White
@@ -388,6 +426,28 @@ fun ReceiptAcceptance(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        confirmPostPayload?.let { pendingPayload ->
+            ErpDialog(
+                title = "Подтвердить проведение приёмки",
+                subtitle = "Оприходование изменит складские остатки и заблокирует редактирование документа",
+                glyph = ErpIconGlyph.Warehouse,
+                gradient = Gradients.Emerald,
+                width = 460.dp,
+                confirmText = "Провести",
+                confirmGradient = Gradients.Emerald,
+                onConfirm = {
+                    confirmPostPayload = null
+                    onSaveAndPost?.invoke(pendingPayload)
+                },
+                onDismiss = { confirmPostPayload = null }
+            ) {
+                Text(
+                    text = "Позиций к оприходованию: ${pendingPayload.size}" +
+                        if (discrepancyCount > 0) " (с расхождением: $discrepancyCount)" else "",
+                    style = MaterialTheme.typography.bodyMedium
                 )
             }
         }

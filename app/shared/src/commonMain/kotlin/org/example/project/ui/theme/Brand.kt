@@ -60,7 +60,7 @@ object Gradients {
     private fun solid(color: Color) = listOf(color, color)
 
     /** Основное действие. */
-    val Primary = solid(Color(0xFF1C5FC9))
+    val Primary = solid(Brand.Blue)
     /** Справочные и складские разделы. */
     val Ocean = solid(Color(0xFF1F4F8F))
     /** Производство, процессы. */
@@ -109,12 +109,12 @@ data class BrandPalette(
 
 val LightPalette = BrandPalette(
     isDark = false,
-    pageGradient = listOf(Color(0xFFE7EDF5), Color(0xFFE7EDF5)),
+    pageGradient = listOf(Color(0xFFF6F8FB), Color(0xFFF6F8FB)),
     blobs = listOf(Color.Transparent, Color.Transparent, Color.Transparent),
     heroGradient = listOf(Color(0xFF1A2533), Color(0xFF1A2533)),
     sidebarGradient = Gradients.Sidebar,
     glassOverlay = Color(0xFFFFFFFF),
-    glassBorder = listOf(Color(0xFFC5D0DF), Color(0xFFC5D0DF)),
+    glassBorder = listOf(Color(0xFFDCE3ED), Color(0xFFDCE3ED)),
     shadowTint = Color(0xFF111821)
 )
 

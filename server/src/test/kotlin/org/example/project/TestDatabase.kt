@@ -3,10 +3,23 @@ package org.example.project
 import org.flywaydb.core.Flyway
 import org.postgresql.ds.PGSimpleDataSource
 
+// Both reset and teardown are destructive. Validate before constructing any JDBC URL.
+internal fun validateTestDatabase(name: String, port: String) {
+    require(name.length <= 63 && name.matches(Regex("erp_test(_[a-z0-9_]+)?"))) {
+        "ERP_TEST_DB_NAME must be erp_test or erp_test_<suffix>"
+    }
+    require(port.matches(Regex("[0-9]{1,5}")) && port.toInt() in 1..65535) {
+        "Invalid ERP_TEST_DB_PORT"
+    }
+}
+
 object TestDatabase {
 
     private val DB_NAME = System.getenv("ERP_TEST_DB_NAME") ?: System.getProperty("erp.test.db.name") ?: "erp_test"
     private val PORT = System.getenv("ERP_TEST_DB_PORT") ?: System.getProperty("erp.test.db.port") ?: "5434"
+    init {
+        validateTestDatabase(DB_NAME, PORT)
+    }
     private val ADMIN_URL = "jdbc:postgresql://localhost:$PORT/erp"
     val TEST_URL = "jdbc:postgresql://localhost:$PORT/$DB_NAME"
     private const val USER = "erp"

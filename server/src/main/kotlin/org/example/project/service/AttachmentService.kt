@@ -66,6 +66,7 @@ class AttachmentService(
 
         try {
             return dsl.transactionResult(org.jooq.TransactionalCallable {
+                if (entityType == AttachmentEntityType.CONTRACT_REPORT) checkReport(entityId, currentUser, true, true)
                 val id = attachmentRepository.insert(
                     entityType = entityType.name,
                     entityId = entityId,
@@ -167,6 +168,7 @@ class AttachmentService(
         requireWriteAccess(row.entityType, row.entityId, currentUser)
 
         val deleted = dsl.transactionResult(org.jooq.TransactionalCallable {
+            if (row.entityType == "CONTRACT_REPORT") checkReport(row.entityId, currentUser, true, true)
             if (!attachmentRepository.delete(id)) {
                 throw NotFoundException("attachment", id)
             }
@@ -196,8 +198,24 @@ class AttachmentService(
         }
     }
 
+    private fun checkReport(id: Long, user: CurrentUser, write: Boolean, lock: Boolean = false) {
+        val sql = """select s.project_id,s.lead_id,p.owner_id,p.status,m.status milestone_status,
+            exists (select from contract_points cp join project_milestones previous on previous.id=cp.milestone_id
+                where cp.project_id=c.project_id and cp.position<c.position and previous.actual_at is null) blocked
+            from contract_points c join contract_schedules s using(project_id)
+            join projects p on p.id=s.project_id join project_milestones m on m.id=c.milestone_id
+            where c.milestone_id=?"""
+        val row = dsl.fetchOne(if (lock) "$sql for update of p, m" else sql, id)
+            ?: throw NotFoundException("contract_point", id)
+        requireReadAccess("PROJECT", row["project_id"] as Long, user)
+        if (write && (row["blocked"] == true || row["milestone_status"] != "PLANNED" || row["status"] in setOf("CLOSED", "CANCELLED") ||
+                (user.userId != row["lead_id"] && user.userId != row["owner_id"] && !user.hasPermission("projects", "manage_plan"))))
+            throw ForbiddenException("Изменение файлов отчёта недоступно")
+    }
+
     private fun requireReadAccess(entityType: String, entityId: Long, currentUser: CurrentUser) {
         when (entityType) {
+            "CONTRACT_REPORT" -> checkReport(entityId, currentUser, write = false)
             "TASK" -> {
                 chatRepository.findTaskById(entityId) ?: throw NotFoundException("task", entityId)
                 val hasReadAny = currentUser.hasPermission("tasks", "read_any")
@@ -242,6 +260,7 @@ class AttachmentService(
 
     private fun requireWriteAccess(entityType: String, entityId: Long, currentUser: CurrentUser) {
         when (entityType) {
+            "CONTRACT_REPORT" -> checkReport(entityId, currentUser, write = true)
             "TASK" -> {
                 chatRepository.findTaskById(entityId) ?: throw NotFoundException("task", entityId)
                 val hasManage = currentUser.hasPermission("attachments", "manage")

@@ -1,8 +1,9 @@
 package org.example.project.ui.tasks
 
+import org.example.project.ui.tables.GridLabel
+import org.example.project.ui.home.isOpen
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import org.example.project.ui.tables.PersistentDataGrid as Un7KCMPDataGrid
 import com.unchil.un7datagrid.Un7KCMPDataGridConfig
 import org.example.project.dto.TaskDto
 import org.example.project.dto.TaskPriority
@@ -14,6 +15,9 @@ import org.example.project.ui.tables.PersistentDataGrid
 import org.example.project.ui.theme.ErpFormat
 import org.example.project.ui.theme.PillBadge
 
+internal fun TaskDto.registryDeadline(todayIso: String): String =
+    if (isOpen()) ErpFormat.deadlineLabel(dueDate, todayIso) else ErpFormat.dateRu(dueDate)
+
 @Composable
 fun TasksTable(
     tasks: List<TaskDto>,
@@ -24,8 +28,7 @@ fun TasksTable(
 ) {
     val todayIso = currentIsoDate()
     val data = mapOf(
-        "Номер" to tasks.map { it.number },
-        "Название" to tasks.map { it.title },
+        "Задача" to tasks.map { GridLabel(it.title, it.number) },
         "Статус" to tasks.map { it.status.localizedName() },
         "Приоритет" to tasks.map { if (it.priority == TaskPriority.NORMAL) "—" else it.priority.localizedName() },
         "Исполнитель" to tasks.map { task -> task.assigneeId?.let { userName(users, it) } ?: "—" },
@@ -34,7 +37,7 @@ fun TasksTable(
                 projects.find { it.id == id }?.name ?: "Проект #$id"
             } ?: "—"
         },
-        "Срок" to tasks.map { ErpFormat.deadlineLabel(it.dueDate, todayIso) }
+        "Срок" to tasks.map { it.registryDeadline(todayIso) }
     )
 
     PersistentDataGrid(
@@ -43,6 +46,7 @@ fun TasksTable(
         tableKey = "tasks-registry",
         config = Un7KCMPDataGridConfig(
             isUsableHaptic = false,
+            isVisibilityRowNumber = false,
             pageSizeList = listOf("20", "50", "100"),
             defaultPageSizeListIndex = 0
         ),
@@ -64,4 +68,4 @@ fun TaskStatusChip(status: TaskStatus, modifier: Modifier = Modifier) {
 }
 
 internal fun userName(users: List<UserDto>, userId: Long): String =
-    users.find { it.id == userId }?.fullName ?: "ID $userId"
+    users.find { it.id == userId }?.fullName ?: "Сотрудник"

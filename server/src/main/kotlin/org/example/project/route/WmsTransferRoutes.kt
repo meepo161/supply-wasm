@@ -9,6 +9,7 @@ import org.example.project.dto.*
 import org.example.project.exception.ValidationException
 import org.example.project.plugins.RequireAuthPlugin
 import org.example.project.plugins.currentUser
+import org.example.project.realtime.respondCommand
 import org.example.project.service.WmsTransferService
 
 // Ответы команд возвращаются как сохранённое JSON-тело (idempotency replay),
@@ -20,7 +21,7 @@ fun Route.wmsTransferRoutes(wmsTransferService: WmsTransferService) {
         post {
             val request = call.receive<CreateTransferRequest>()
             val result = wmsTransferService.create(request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         get {
@@ -54,7 +55,7 @@ fun Route.wmsTransferRoutes(wmsTransferService: WmsTransferService) {
                 ?: throw ValidationException("Invalid transfer id")
             val request = call.receive<ShipTransferRequest>()
             val result = wmsTransferService.ship(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/in-transit") {
@@ -62,7 +63,7 @@ fun Route.wmsTransferRoutes(wmsTransferService: WmsTransferService) {
                 ?: throw ValidationException("Invalid transfer id")
             val request = call.receive<MarkTransferInTransitRequest>()
             val result = wmsTransferService.markInTransit(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/receive") {
@@ -70,7 +71,7 @@ fun Route.wmsTransferRoutes(wmsTransferService: WmsTransferService) {
                 ?: throw ValidationException("Invalid transfer id")
             val request = call.receive<ReceiveTransferRequest>()
             val result = wmsTransferService.receive(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/cancel") {
@@ -78,7 +79,7 @@ fun Route.wmsTransferRoutes(wmsTransferService: WmsTransferService) {
                 ?: throw ValidationException("Invalid transfer id")
             val request = call.receive<CancelTransferRequest>()
             val result = wmsTransferService.cancel(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
     }
 }

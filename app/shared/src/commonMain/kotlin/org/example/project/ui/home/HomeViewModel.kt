@@ -446,7 +446,8 @@ class HomeViewModel(
         val unreadCount = list.count { !it.isRead }
         if (lastNotifiedUnreadCount != -1 && unreadCount > lastNotifiedUnreadCount) {
             if (BrowserNotifications.isGranted()) {
-                BrowserNotifications.show("Новое событие", "ERP")
+                val latest = list.filter { !it.isRead }.maxByOrNull { it.id }
+                BrowserNotifications.show(latest?.title?.ifBlank { "Новое событие" } ?: "Новое событие", "ERP")
             }
         }
         lastNotifiedUnreadCount = unreadCount
@@ -472,8 +473,13 @@ class HomeViewModel(
         notification: NotificationDto,
         onOpenTask: (Long) -> Unit,
         onOpenConversation: (Long) -> Unit,
-        onOpenProjectChat: (Long) -> Unit
+        onOpenProjectChat: (Long) -> Unit,
+        onOpenContract: (Long) -> Unit = {}
     ) {
+        if (notification.entityType == "PROJECT" && notification.type.startsWith("CONTRACT_")) {
+            onOpenContract(notification.entityId)
+            return
+        }
         if (notification.entityType.equals("CONVERSATION", ignoreCase = true)) {
             _uiState.value = _uiState.value.copy(operationError = null)
             viewModelScope.launch {

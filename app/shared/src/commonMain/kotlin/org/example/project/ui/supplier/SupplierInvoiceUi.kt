@@ -502,7 +502,7 @@ private fun InvoiceFormDialog(state: SupplierInvoiceUiState, viewModel: Supplier
         width = 780.dp
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             state.error?.let { ErrorMessageCard(error = it) }

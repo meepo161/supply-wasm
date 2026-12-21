@@ -118,8 +118,8 @@ fun AssistantHomeCard(
                     size = 36.dp
                 )
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    FlowRow(
+                        itemVerticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
@@ -129,7 +129,7 @@ fun AssistantHomeCard(
                             color = scheme.onSurface
                         )
                         PillBadge(
-                            text = if (available) "$model · Онлайн" else "Оффлайн",
+                            text = if (available) "Онлайн" else "Оффлайн",
                             accent = if (available) Brand.Teal else Brand.Amber
                         )
                     }
@@ -144,6 +144,13 @@ fun AssistantHomeCard(
                     )
                 }
 
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
                 if (conversations.isNotEmpty()) {
                     SoftButton(
                         text = if (showHistory) "Скрыть историю" else "История (${conversations.size})",

@@ -8,6 +8,7 @@ import io.ktor.server.routing.*
 import org.example.project.dto.*
 import org.example.project.exception.ValidationException
 import org.example.project.plugins.currentUser
+import org.example.project.realtime.respondCommand
 import org.example.project.service.WmsIssueService
 
 // Ответы команд возвращаются как сохранённое JSON-тело (idempotency replay),
@@ -18,7 +19,7 @@ fun Route.wmsIssueRoutes(wmsIssueService: WmsIssueService) {
         post("/issues") {
             val request = call.receive<CreateIssueOrderRequest>()
             val result = wmsIssueService.createIssue(request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         get("/issues") {
@@ -49,7 +50,7 @@ fun Route.wmsIssueRoutes(wmsIssueService: WmsIssueService) {
                 ?: throw ValidationException("Invalid issue order id")
             val request = call.receive<PickIssueRequest>()
             val result = wmsIssueService.addPicks(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/issues/{id}/issue") {
@@ -57,7 +58,7 @@ fun Route.wmsIssueRoutes(wmsIssueService: WmsIssueService) {
                 ?: throw ValidationException("Invalid issue order id")
             val request = call.receive<IssueActionRequest>()
             val result = wmsIssueService.issue(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/issues/{id}/confirm") {
@@ -65,7 +66,7 @@ fun Route.wmsIssueRoutes(wmsIssueService: WmsIssueService) {
                 ?: throw ValidationException("Invalid issue order id")
             val request = call.receive<IssueActionRequest>()
             val result = wmsIssueService.confirm(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/issues/{id}/refuse") {
@@ -73,7 +74,7 @@ fun Route.wmsIssueRoutes(wmsIssueService: WmsIssueService) {
                 ?: throw ValidationException("Invalid issue order id")
             val request = call.receive<RefuseIssueRequest>()
             val result = wmsIssueService.refuse(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/issues/{id}/cancel") {
@@ -81,13 +82,13 @@ fun Route.wmsIssueRoutes(wmsIssueService: WmsIssueService) {
                 ?: throw ValidationException("Invalid issue order id")
             val request = call.receive<IssueActionRequest>()
             val result = wmsIssueService.cancel(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/returns") {
             val request = call.receive<CreateReturnOrderRequest>()
             val result = wmsIssueService.createReturn(request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         get("/returns") {
@@ -118,7 +119,7 @@ fun Route.wmsIssueRoutes(wmsIssueService: WmsIssueService) {
                 ?: throw ValidationException("Invalid return order id")
             val request = call.receive<ReturnActionRequest>()
             val result = wmsIssueService.receiveReturn(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/returns/{id}/lines/{lineId}/inspect") {
@@ -128,7 +129,7 @@ fun Route.wmsIssueRoutes(wmsIssueService: WmsIssueService) {
                 ?: throw ValidationException("Invalid return line id")
             val request = call.receive<InspectReturnLineRequest>()
             val result = wmsIssueService.inspectReturnLine(id, lineId, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
     }
 }

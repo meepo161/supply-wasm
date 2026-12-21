@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -220,7 +221,7 @@ fun ConversationsScreen(
                 modifier = Modifier.fillMaxSize()
             ) {
                 TextButton(onClick = backToList, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                    Text("← К единому списку чатов")
+                    Text("← К списку чатов")
                 }
                 TaskChatWorkspaceScreen(
                     task = taskState.selectedTask!!,
@@ -293,17 +294,6 @@ fun ConversationsScreen(
             onCreateChannel = viewModel::createChannel,
             onRetryDirectory = viewModel::loadUserOptions,
             onDismiss = { showCreateDialog = false }
-        )
-    }
-
-    state.activeThreadRoot?.let { root ->
-        ThreadDrawerDialog(
-            rootMessage = root,
-            threadMessages = state.threadMessages,
-            isLoading = state.threadLoading,
-            canReply = state.selectedConversation != null,
-            onSendReply = viewModel::sendThreadReply,
-            onDismiss = viewModel::closeThread
         )
     }
 
@@ -420,7 +410,7 @@ private fun ConversationList(
                 when (conversationEmptyState(state.query, state.kindFilter, state.listFilter)) {
                     ConversationEmptyState.NO_CHATS -> EmptyState(
                         title = "Пока нет чатов",
-                        text = "Создайте личный или групповой чат, либо откройте обсуждение задачи.",
+                        text = "Создайте личный чат, группу или канал либо откройте обсуждение задачи.",
                         glyph = ErpIconGlyph.Send,
                         accent = Brand.Blue
                     )
@@ -656,14 +646,23 @@ private fun ConversationRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .semantics { contentDescription = "Открыть чат $title, ${item.kind.localizedName()}" },
+            .semantics { contentDescription = "Открыть чат $title, ${item.kind.localizedSingularName()}" },
         shape = RoundedCornerShape(8.dp),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box {
-                    Avatar(name = if (item.isSavedMessages) "★" else title, size = 32.dp)
+                    if (item.isSavedMessages) {
+                        IconBadge(
+                            glyph = ErpIconGlyph.Star,
+                            gradient = Gradients.AmberGlow,
+                            size = 32.dp,
+                            iconSize = 18.dp
+                        )
+                    } else {
+                        Avatar(name = title, size = 32.dp)
+                    }
                     if (presenceStatus != null) {
                         Box(
                             modifier = Modifier
@@ -685,7 +684,7 @@ private fun ConversationRow(
                     )
                     Text(
                         text = listOfNotNull(
-                            item.kind.localizedName(),
+                            item.kind.localizedSingularName(),
                             if (item.isPinned) "Закреплено" else null,
                             if (item.isMuted) "Без звука" else null,
                             if (item.isArchived) "Архив" else null,
@@ -724,14 +723,14 @@ private fun ConversationRow(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text(if (item.isMuted) "Включить звук" else "Без звука") },
+                            text = { Text(if (item.isMuted) "Включить звук" else "Отключить звук") },
                             onClick = {
                                 actionsOpen = false
                                 onDialogState(item, null, !item.isMuted, null)
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text(if (item.isArchived) "Из архива" else "Архив") },
+                            text = { Text(if (item.isArchived) "Вернуть из архива" else "В архив") },
                             onClick = {
                                 actionsOpen = false
                                 onDialogState(item, null, null, !item.isArchived)
@@ -743,7 +742,7 @@ private fun ConversationRow(
             Text(
                 text = draftPreview?.let { "Черновик: ${it.replace('\n', ' ')}" } ?: item.previewText(currentUserId),
                 style = MaterialTheme.typography.bodySmall,
-                color = if (draftPreview != null) Brand.Crimson else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (draftPreview != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 40.dp, top = 2.dp)
@@ -776,13 +775,13 @@ private fun TaskConversationLoading(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.padding(20.dp)) {
-        TextButton(onClick = onBack) { Text("← К единому списку чатов") }
+        TextButton(onClick = onBack) { Text("← К списку чатов") }
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (error != null) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     ErrorMessageCard(error)
                     TextButton(onClick = onRetry, modifier = Modifier.padding(top = 12.dp)) {
-                        Text("Повторить открытие задачи")
+                        Text("Повторить")
                     }
                 }
             } else {
@@ -795,6 +794,7 @@ private fun TaskConversationLoading(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConversationDetail(
     conversation: ConversationDto,
@@ -854,49 +854,79 @@ private fun ConversationDetail(
             pinnedMessages = conversation.pinnedMessages,
             onCreateTaskFromMessage = onCreateTaskFromMessage,
             headerContent = {
-                Row(
+                Column(
                     modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (showBackButton) TextButton(onClick = onBack) { Text("К списку") }
-                    Avatar(name = if (conversation.isSavedMessages) "★" else conversation.displayTitle(currentUserId), size = 34.dp)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (conversation.isSavedMessages) "Избранное" else conversation.displayTitle(currentUserId),
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${conversation.kind.localizedName()} · Участников: ${conversation.members.size}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (!conversation.canWrite) {
-                        PillBadge(text = "Только чтение", accent = MaterialTheme.colorScheme.outline)
-                    }
-                    conversation.taskId?.let { taskId ->
-                        SoftButton(
-                            text = "Открыть задачу",
-                            onClick = { onOpenTask(taskId) }
-                        )
-                    }
-                    if (conversation.id > 0) {
-                        SoftButton(
-                            text = "ИИ-итог",
-                            onClick = viewModel::summarizeActiveConversation,
-                            leadingIcon = ErpIconGlyph.Sparkle
-                        )
-                    }
-                    SoftButton(
-                        text = "Сведения",
-                        onClick = {
-                            viewModel.loadUserOptions()
-                            infoOpen = true
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (showBackButton) TextButton(onClick = onBack) { Text("← К списку чатов") }
+                        if (conversation.isSavedMessages) {
+                            IconBadge(
+                                glyph = ErpIconGlyph.Star,
+                                gradient = Gradients.AmberGlow,
+                                size = 34.dp,
+                                iconSize = 18.dp
+                            )
+                        } else {
+                            Avatar(name = conversation.displayTitle(currentUserId), size = 34.dp)
                         }
-                    )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (conversation.isSavedMessages) "Избранное" else conversation.displayTitle(currentUserId),
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${conversation.kind.localizedSingularName()} · " + if (conversation.kind == ConversationKind.CHANNEL) {
+                                    ruPlural(conversation.members.size, "подписчик", "подписчика", "подписчиков")
+                                } else {
+                                    ruPlural(conversation.members.size, "участник", "участника", "участников")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!conversation.canWrite) {
+                            PillBadge(text = "Только чтение", accent = MaterialTheme.colorScheme.outline)
+                        }
+                        conversation.taskId?.let { taskId ->
+                            SoftButton(
+                                text = "Открыть задачу",
+                                onClick = { onOpenTask(taskId) },
+                                compact = true
+                            )
+                        }
+                        if (conversation.id > 0) {
+                            SoftButton(
+                                text = "ИИ-сводка",
+                                onClick = viewModel::summarizeActiveConversation,
+                                leadingIcon = ErpIconGlyph.Sparkle,
+                                compact = true
+                            )
+                        }
+                        SoftButton(
+                            text = "Сведения",
+                            onClick = {
+                                viewModel.loadUserOptions()
+                                infoOpen = true
+                            },
+                            compact = true
+                        )
+                    }
                 }
             }
         )
@@ -924,6 +954,7 @@ private fun ConversationDetail(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConversationInfoDialog(
     conversation: ConversationDto,
@@ -949,33 +980,38 @@ private fun ConversationInfoDialog(
     var addMenuOpen by remember { mutableStateOf(false) }
     val memberIds = conversation.members.map { it.userId }.toSet()
     val addableUsers = userOptions.filter { it.id !in memberIds }
+    var confirmRemoveMember by remember(conversation.id) { mutableStateOf<org.example.project.dto.ConversationMemberDto?>(null) }
+    var confirmLeave by remember(conversation.id) { mutableStateOf(false) }
+    val memberSubtitle = if (conversation.kind == ConversationKind.CHANNEL) {
+        ruPlural(conversation.members.size, "подписчик", "подписчика", "подписчиков")
+    } else {
+        ruPlural(conversation.members.size, "участник", "участника", "участников")
+    }
     org.example.project.ui.theme.ErpDialog(
         title = conversation.displayTitle(currentUserId),
-        subtitle = "${conversation.kind.localizedName()} · Участников: ${conversation.members.size}",
+        subtitle = "${conversation.kind.localizedSingularName()} · $memberSubtitle",
         glyph = ErpIconGlyph.User,
         gradient = Gradients.Ocean,
         width = 580.dp,
         onDismiss = onDismiss
     ) {
         if (item != null) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SoftButton(
                     text = if (item.isPinned) "Открепить" else "Закрепить",
-                    onClick = { onTogglePinned(!item.isPinned) },
-                    modifier = Modifier.weight(1f)
+                    onClick = { onTogglePinned(!item.isPinned) }
                 )
                 SoftButton(
-                    text = if (item.isMuted) "Со звуком" else "Без звука",
-                    onClick = { onToggleMuted(!item.isMuted) },
-                    modifier = Modifier.weight(1f)
+                    text = if (item.isMuted) "Включить звук" else "Отключить звук",
+                    onClick = { onToggleMuted(!item.isMuted) }
                 )
                 SoftButton(
-                    text = if (item.isArchived) "Из архива" else "В архив",
-                    onClick = { onToggleArchived(!item.isArchived) },
-                    modifier = Modifier.weight(1f)
+                    text = if (item.isArchived) "Вернуть из архива" else "В архив",
+                    onClick = { onToggleArchived(!item.isArchived) }
                 )
             }
         }
@@ -1043,7 +1079,7 @@ private fun ConversationInfoDialog(
                         modifier = Modifier.weight(1f)
                     )
                     if (canManageGroup && member.userId != currentUserId) {
-                        TextButton(onClick = { onRemoveMember(member.userId) }) {
+                        TextButton(onClick = { confirmRemoveMember = member }) {
                             Text("Удалить", color = MaterialTheme.colorScheme.error)
                         }
                     }
@@ -1053,14 +1089,14 @@ private fun ConversationInfoDialog(
         if (canManageGroup) {
             Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.End) {
                 SoftButton(
-                    text = "Покинуть группу",
-                    onClick = onLeaveGroup,
+                    text = if (conversation.kind == ConversationKind.CHANNEL) "Покинуть канал" else "Покинуть группу",
+                    onClick = { confirmLeave = true },
                     tint = Brand.Rose
                 )
             }
         }
         Text(
-            text = "Файлы в загруженной переписке (${sharedAttachments.size})",
+            text = "Файлы (${sharedAttachments.size})",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(top = 6.dp)
@@ -1085,6 +1121,44 @@ private fun ConversationInfoDialog(
                     )
                 }
             }
+        }
+    }
+    confirmRemoveMember?.let { member ->
+        org.example.project.ui.theme.ErpDialog(
+            title = "Удалить участника?",
+            glyph = ErpIconGlyph.User,
+            gradient = Gradients.Sunset,
+            confirmGradient = Gradients.Danger,
+            confirmText = "Удалить",
+            width = 440.dp,
+            onConfirm = {
+                onRemoveMember(member.userId)
+                confirmRemoveMember = null
+            },
+            onDismiss = { confirmRemoveMember = null }
+        ) {
+            Text("${member.fullName} потеряет доступ к этому обсуждению.")
+        }
+    }
+    if (confirmLeave) {
+        val isChannel = conversation.kind == ConversationKind.CHANNEL
+        org.example.project.ui.theme.ErpDialog(
+            title = if (isChannel) "Покинуть канал?" else "Покинуть группу?",
+            glyph = ErpIconGlyph.User,
+            gradient = Gradients.Sunset,
+            confirmGradient = Gradients.Danger,
+            confirmText = if (isChannel) "Покинуть канал" else "Покинуть группу",
+            width = 440.dp,
+            onConfirm = {
+                confirmLeave = false
+                onLeaveGroup()
+            },
+            onDismiss = { confirmLeave = false }
+        ) {
+            Text(
+                if (isChannel) "Вы перестанете получать новые публикации из этого канала."
+                else "Вы перестанете видеть новые сообщения в этой группе."
+            )
         }
     }
 }
@@ -1142,7 +1216,7 @@ private fun ConversationListTitle(
 @Composable
 private fun ConversationWorkspacePlaceholder(modifier: Modifier = Modifier) {
     Box(modifier = modifier.padding(32.dp), contentAlignment = Alignment.Center) {
-        GlassCard(modifier = Modifier.width(420.dp)) {
+        GlassCard(modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
             EmptyState(
                 title = "Выберите обсуждение",
                 text = "Список чатов остаётся слева: можно быстро переключаться, не теряя контекст.",

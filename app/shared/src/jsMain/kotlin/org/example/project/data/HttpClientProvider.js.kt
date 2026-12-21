@@ -4,9 +4,9 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.js.Js
 import kotlinx.browser.window
 
-actual fun resolveApiPort(): Int = if (window.location.port == "8091") 8090 else 8080
-
-actual fun resolveApiHost(): String = apiHostForBrowserHostname(window.location.hostname)
+internal actual fun resolveApiEndpoint(): ApiEndpoint = with(window.location) {
+    browserApiEndpoint(protocol, hostname, port)
+}
 
 actual fun createAuthHttpClient(): HttpClient = HttpClient(Js) {
     configureBaseClient()

@@ -46,7 +46,7 @@ fun Route.roleRoutes(roleService: RoleService) {
             call.requirePermission("roles", "delete")
             val id = call.parameters["id"]?.toLongOrNull() ?: throw ValidationException("Invalid role id")
             roleService.delete(id, call.currentUser())
-            call.respond(HttpStatusCode.NoContent, ApiResponse.success(Unit))
+            call.respond(HttpStatusCode.NoContent)
         }
     }
 }

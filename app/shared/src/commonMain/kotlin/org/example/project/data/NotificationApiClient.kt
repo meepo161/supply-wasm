@@ -25,7 +25,7 @@ class NotificationApiClient(private val client: HttpClient) : NotificationReposi
 
     override fun observeNotifications(after: Long?): Flow<NotificationDto> = flow {
         client.webSocket(
-            urlString = "/api/notifications/ws",
+            urlString = ApiServer.socketUrl + "/api/notifications/ws",
             request = { after?.let { parameter("after", it) } }
         ) {
             for (frame in incoming) {

@@ -49,10 +49,10 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
         _uiState.value = _uiState.value.copy(bootstrapRequired = required)
     }
 
-    fun login(login: String, password: String) {
+    fun login(login: String, password: String, rememberMe: Boolean = false) {
         _uiState.value = _uiState.value.copy(isLoading = true, error = null)
         viewModelScope.launch {
-            val result = repository.login(LoginRequest(login, password))
+            val result = repository.login(LoginRequest(login, password, rememberMe))
             _uiState.value = when (result) {
                 is ApiResult.Success -> AuthUiState(
                     currentUser = result.data.user,

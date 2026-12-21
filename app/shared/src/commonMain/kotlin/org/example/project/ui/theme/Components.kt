@@ -1,5 +1,10 @@
 package org.example.project.ui.theme
 
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -50,6 +55,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -200,11 +210,10 @@ fun GradientButton(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val shape = RoundedCornerShape(6.dp)
-    // Главное действие (Primary), успех (Emerald/Aurora) или необратимое удаление (Danger).
+    val shape = RoundedCornerShape(8.dp)
+    // Основное действие выделено синим, необратимое — красным.
     val base = when {
         gradient == Gradients.Danger -> gradient.first()
-        gradient == Gradients.Emerald || gradient == Gradients.Aurora -> gradient.first()
         else -> Gradients.Primary.first()
     }
     val fill = when {
@@ -276,26 +285,25 @@ fun SoftButton(
     val scheme = MaterialTheme.colorScheme
     val palette = LocalBrandPalette.current
     val accent = tint ?: scheme.primary
-    val textColor = if (tint != null) readableAccent(accent) else accent
+    val textColor = if (tint != null) readableAccent(accent) else scheme.onSurface
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val shape = RoundedCornerShape(6.dp)
-    val baseAlpha = if (palette.isDark) 0.22f else 0.14f
-    val hoverAlpha = if (palette.isDark) 0.30f else 0.22f
-    val pressAlpha = if (palette.isDark) 0.38f else 0.30f
+    val shape = RoundedCornerShape(8.dp)
+    val hoverAlpha = if (palette.isDark) 0.18f else 0.06f
+    val pressAlpha = if (palette.isDark) 0.26f else 0.12f
     val fill = when {
         !enabled -> scheme.surfaceContainerHigh
         pressed -> accent.copy(alpha = pressAlpha)
         hovered -> accent.copy(alpha = hoverAlpha)
-        else -> accent.copy(alpha = baseAlpha)
+        else -> scheme.surface
     }
     Box(
         modifier = modifier
-            .heightIn(min = if (compact) 30.dp else 36.dp)
+            .heightIn(min = if (compact) 32.dp else 40.dp)
             .clip(shape)
             .background(fill, shape)
-            .border(1.dp, if (enabled) accent.copy(alpha = 0.42f) else scheme.outlineVariant, shape)
+            .border(1.dp, if (enabled && hovered) accent else scheme.outlineVariant, shape)
             .erpInteractive(interaction, shape, enabled, focusColor = accent)
             .clickable(
                 enabled = enabled,
@@ -382,7 +390,7 @@ fun Color.deepened(): Color = Color(red * 0.6f, green * 0.6f, blue * 0.6f, alpha
  */
 @Composable
 fun readableAccent(accent: Color): Color =
-    if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) accent.deepened() else accent
+    if (LocalBrandPalette.current.isDark) accent.lifted() else accent.shade(0.76f)
 
 /**
  * Бирка статуса или счётчика. Прямоугольная, со скруглением 4 dp, как
@@ -402,7 +410,6 @@ fun PillBadge(
         modifier = modifier
             .clip(shape)
             .background(if (filled) solid else accent.copy(alpha = 0.11f))
-            .border(1.dp, accent.copy(alpha = if (filled) 0.6f else 0.28f), shape)
             .padding(horizontal = 7.dp, vertical = 2.dp)
     ) {
         Text(
@@ -603,7 +610,7 @@ fun SkeletonLine(
 enum class ErpIconGlyph {
     Home, Tasks, Projects, Warehouse, Layers, Cart, Documents, Bell, Shield, User,
     Search, Plus, Refresh, Logout, ChevronRight, ChevronLeft, Moon, Sun,
-    CheckCircle, Clock, Alert, Sparkle, Menu, Filter, Send, Close, Grid, TrendUp,
+    CheckCircle, Clock, Calendar, Alert, Sparkle, Menu, Filter, Send, Close, Grid, TrendUp,
     MoreHoriz, Attachment, Star
 }
 
@@ -841,6 +848,12 @@ private fun DrawScope.drawGlyph(glyph: ErpIconGlyph, color: Color, sw: Float) {
             }
             drawPath(check, color, style = stroke)
         }
+        ErpIconGlyph.Calendar -> {
+            drawRoundRect(color, p(0.13f, 0.21f), Size(0.74f * s, 0.66f * s), CornerRadius(sw), style = stroke)
+            drawLine(color, p(0.13f, 0.42f), p(0.87f, 0.42f), sw)
+            drawLine(color, p(0.32f, 0.11f), p(0.32f, 0.29f), sw, StrokeCap.Round)
+            drawLine(color, p(0.68f, 0.11f), p(0.68f, 0.29f), sw, StrokeCap.Round)
+        }
         ErpIconGlyph.Clock -> {
             drawCircle(color, radius = 0.36f * s, center = p(0.5f, 0.5f), style = stroke)
             drawLine(color, p(0.5f, 0.3f), p(0.5f, 0.52f), sw, StrokeCap.Round)
@@ -952,6 +965,45 @@ private fun DrawScope.drawGlyph(glyph: ErpIconGlyph, color: Color, sw: Float) {
  * и опциональная кнопка «Назад».
  */
 @Composable
+internal fun ErpFormRow(content: @Composable RowScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            maxItemsInEachRow = if (maxWidth < 460.dp) 1 else 2,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) { content() }
+    }
+}
+
+@Composable
+internal fun ErpTab(label: String, selected: Boolean, count: Int? = null, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val accent = if (selected) scheme.primary else scheme.onSurfaceVariant
+    Row(
+        modifier = Modifier
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .drawBehind {
+                if (selected) {
+                    val y = size.height - 1.dp.toPx()
+                    drawLine(accent, Offset(0f, y), Offset(size.width, y), 2.dp.toPx())
+                }
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = accent, style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+        if (count != null) {
+            Text(count.toString(), color = accent, style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.background(accent.copy(alpha = 0.09f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 1.dp))
+        }
+    }
+}
+
+@Composable
 fun PageHeader(
     title: String,
     glyph: ErpIconGlyph,
@@ -974,7 +1026,7 @@ fun PageHeader(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+                    actions()
                 }
             }
         } else {
@@ -1051,7 +1103,8 @@ fun ErpTextField(
     maxLines: Int = if (singleLine) 1 else 5,
     isPassword: Boolean = false,
     placeholder: String? = null,
-    supportingText: String? = null
+    supportingText: String? = null,
+    isError: Boolean = false
 ) {
     val scheme = MaterialTheme.colorScheme
     OutlinedTextField(
@@ -1064,22 +1117,21 @@ fun ErpTextField(
         minLines = minLines,
         maxLines = maxLines,
         placeholder = placeholder?.let { { Text(it, style = MaterialTheme.typography.bodyMedium) } },
+        isError = isError,
         supportingText = supportingText?.let { { Text(it, style = MaterialTheme.typography.labelSmall) } },
         leadingIcon = glyph?.let { g ->
             { ErpIcon(g, scheme.onSurfaceVariant, Modifier.size(18.dp)) }
         },
         visualTransformation = if (isPassword) androidx.compose.ui.text.input.PasswordVisualTransformation()
         else androidx.compose.ui.text.input.VisualTransformation.None,
-        shape = RoundedCornerShape(6.dp),
+        shape = MaterialTheme.shapes.small,
         colors = erpTextFieldColors(readOnlyDisplay = readOnly),
         modifier = modifier.fillMaxWidth()
     )
 }
 
-/**
- * Настраиваемое диалоговое окно в фирменном стиле: градиентная «шапка»,
- * стеклянная поверхность и собственные кнопки.
- */
+/** Шапка и действия измеряются до прокручиваемого тела формы. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ErpDialog(
     title: String,
@@ -1096,7 +1148,7 @@ fun ErpDialog(
     confirmGradient: List<Color> = Gradients.Primary,
     dismissText: String = "Отмена",
     scrollToTopKey: Any? = null,
-    extraActions: (@Composable RowScope.() -> Unit)? = null,
+    extraActions: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1112,90 +1164,96 @@ fun ErpDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val availableBodyHeight = (maxHeight - 190.dp).coerceAtLeast(80.dp)
-        Surface(
-            modifier = modifier
-                .padding(horizontal = 24.dp, vertical = 18.dp)
-                .widthIn(max = width)
-                .fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            color = palette.glassOverlay,
-            tonalElevation = 0.dp,
-            shadowElevation = 16.dp,
-            border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant)
-        ) {
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(scheme.surfaceContainerLow)
-                        .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (glyph != ErpIconGlyph.Sparkle) {
-                        IconBadge(glyph, gradient = gradient, size = 32.dp, iconSize = 16.dp)
-                        Spacer(Modifier.width(12.dp))
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = scheme.onSurface
-                        )
-                        if (subtitle != null) {
+            val inset = if (maxWidth < 600.dp) 12.dp else 22.dp
+            Surface(
+                modifier = modifier
+                    .padding(horizontal = inset, vertical = 12.dp)
+                    .widthIn(max = width)
+                    .fillMaxWidth()
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                            onDismiss()
+                            true
+                        } else {
+                            false
+                        }
+                    },
+                shape = RoundedCornerShape(12.dp),
+                color = palette.glassOverlay,
+                tonalElevation = 0.dp,
+                shadowElevation = 10.dp,
+                border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant)
+            ) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(scheme.surface)
+                            .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (glyph != ErpIconGlyph.Sparkle) {
+                            IconBadge(glyph, gradient = gradient, size = 32.dp, iconSize = 16.dp)
+                            Spacer(Modifier.width(12.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                text = title,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = scheme.onSurface
+                            )
+                            if (subtitle != null) {
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        ErpIconButton(
+                            glyph = ErpIconGlyph.Close,
+                            contentDescription = "Закрыть",
+                            onClick = onDismiss
+                        )
+                    }
+                    HorizontalDivider(color = scheme.outlineVariant)
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .heightIn(max = maxBodyHeight)
+                            .verticalScroll(bodyScrollState)
+                            .padding(horizontal = inset, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        content = content
+                    )
+
+                    HorizontalDivider(color = scheme.outlineVariant)
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(scheme.surfaceContainerLow)
+                            .padding(horizontal = inset, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
+                    ) {
+                        extraActions?.invoke()
+                        SoftButton(text = dismissText, onClick = onDismiss)
+                        if (confirmText != null && onConfirm != null) {
+                            GradientButton(
+                                text = confirmText,
+                                onClick = onConfirm,
+                                enabled = confirmEnabled,
+                                gradient = confirmGradient
                             )
                         }
                     }
-                    ErpIconButton(
-                        glyph = ErpIconGlyph.Close,
-                        contentDescription = "Закрыть",
-                        onClick = onDismiss
-                    )
-                }
-                HorizontalDivider(color = scheme.outlineVariant)
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = minOf(maxBodyHeight, availableBodyHeight))
-                        .verticalScroll(bodyScrollState)
-                        .padding(horizontal = 22.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    content = content
-                )
-
-                HorizontalDivider(color = scheme.outlineVariant)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(scheme.surfaceContainerLow)
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (extraActions != null) {
-                        extraActions()
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    SoftButton(text = dismissText, onClick = onDismiss)
-                    if (confirmText != null && onConfirm != null) {
-                        Spacer(Modifier.width(10.dp))
-                        GradientButton(
-                            text = confirmText,
-                            onClick = onConfirm,
-                            enabled = confirmEnabled,
-                            gradient = confirmGradient
-                        )
-                    }
                 }
             }
-        }
         }
     }
 }
@@ -1218,19 +1276,18 @@ fun ErpIconButton(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(8.dp)
     val fill = when {
         !enabled -> scheme.surfaceContainerHigh
         pressed -> tint.copy(alpha = 0.24f)
         hovered -> tint.copy(alpha = 0.17f)
-        else -> tint.copy(alpha = 0.10f)
+        else -> Color.Transparent
     }
     Box(
         modifier = modifier
             .size(36.dp)
             .clip(shape)
             .background(fill, shape)
-            .border(1.dp, if (enabled) tint.copy(alpha = 0.28f) else scheme.outlineVariant, shape)
             .erpInteractive(interaction, shape, enabled, focusColor = tint)
             .clickable(
                 enabled = enabled,

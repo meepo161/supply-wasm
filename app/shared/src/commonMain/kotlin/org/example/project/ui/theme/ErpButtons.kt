@@ -23,12 +23,12 @@ import androidx.compose.ui.unit.dp
  * экраны импортируют эти обёртки вместо androidx.compose.material3.*Button.
  * Сигнатуры совпадают, меняется только оформление по умолчанию:
  * - Button: основное действие, сплошная заливка основным цветом, без тени;
- * - OutlinedButton: второстепенное действие, рамка цветом действия;
+ * - OutlinedButton: второстепенное действие, нейтральная рамка;
  * - TextButton: служебное действие (отмена, обновить, показать ещё).
- * У всех скругление 6 dp и курсор-рука над активной кнопкой.
+ * У всех скругление 8 dp и курсор-рука над активной кнопкой.
  */
 
-private val ErpButtonShape = RoundedCornerShape(6.dp)
+private val ErpButtonShape = RoundedCornerShape(8.dp)
 
 private fun Modifier.handCursor(enabled: Boolean): Modifier =
     pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
@@ -41,13 +41,13 @@ fun Button(
     shape: Shape = ErpButtonShape,
     colors: ButtonColors = ButtonDefaults.buttonColors(
         containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = androidx.compose.ui.graphics.Color.White,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
         disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
     ),
     elevation: ButtonElevation? = null,
     border: BorderStroke? = null,
-    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit
 ) = androidx.compose.material3.Button(
@@ -70,18 +70,18 @@ fun OutlinedButton(
     enabled: Boolean = true,
     shape: Shape = ErpButtonShape,
     colors: ButtonColors = ButtonDefaults.outlinedButtonColors(
-        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-        contentColor = MaterialTheme.colorScheme.primary,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
     ),
     elevation: ButtonElevation? = null,
     border: BorderStroke? = BorderStroke(
         1.dp,
-        if (enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
+        if (enabled) MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
         else MaterialTheme.colorScheme.outlineVariant
     ),
-    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit
 ) = androidx.compose.material3.OutlinedButton(
@@ -141,17 +141,13 @@ fun TextButton(
     enabled: Boolean = true,
     shape: Shape = ErpButtonShape,
     colors: ButtonColors = ButtonDefaults.textButtonColors(
-        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.11f),
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         contentColor = MaterialTheme.colorScheme.primary,
         disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
     ),
     elevation: ButtonElevation? = null,
-    border: BorderStroke? = BorderStroke(
-        1.dp,
-        if (enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
-        else MaterialTheme.colorScheme.outlineVariant
-    ),
+    border: BorderStroke? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit

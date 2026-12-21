@@ -68,20 +68,17 @@ interface WmsRepository {
     suspend fun updateNomenclatureThresholds(
         id: Long,
         request: org.example.project.dto.UpdateNomenclatureThresholdsRequest
-    ): ApiResult<NomenclatureDto> = ApiResult.Error(org.example.project.dto.ApiError("NOT_IMPLEMENTED", "Not implemented"))
-    suspend fun findByBarcode(code: String): ApiResult<NomenclatureDto> =
-        ApiResult.Error(org.example.project.dto.ApiError("NOT_IMPLEMENTED", "Not implemented"))
+    ): ApiResult<NomenclatureDto>
+    suspend fun findByBarcode(code: String): ApiResult<NomenclatureDto>
     suspend fun addBarcode(
         id: Long,
         request: org.example.project.dto.CreateNomenclatureBarcodeRequest
-    ): ApiResult<NomenclatureDto> = ApiResult.Error(org.example.project.dto.ApiError("NOT_IMPLEMENTED", "Not implemented"))
-    suspend fun listAnalogs(id: Long): ApiResult<List<org.example.project.dto.NomenclatureAnalogDto>> =
-        ApiResult.Success(emptyList())
+    ): ApiResult<NomenclatureDto>
+    suspend fun listAnalogs(id: Long): ApiResult<List<org.example.project.dto.NomenclatureAnalogDto>>
     suspend fun createAnalog(
         id: Long,
         request: org.example.project.dto.CreateNomenclatureAnalogRequest
-    ): ApiResult<List<org.example.project.dto.NomenclatureAnalogDto>> =
-        ApiResult.Error(org.example.project.dto.ApiError("NOT_IMPLEMENTED", "Not implemented"))
+    ): ApiResult<List<org.example.project.dto.NomenclatureAnalogDto>>
 
     suspend fun getStock(warehouseId: Long?, nomenclatureId: Long?): ApiResult<List<StockBalanceDto>>
 
@@ -97,26 +94,21 @@ interface WmsRepository {
     suspend fun acceptReceiptLines(
         id: Long,
         request: org.example.project.dto.AcceptReceiptLinesRequest
-    ): ApiResult<ReceiptDto> =
-        ApiResult.Error(org.example.project.dto.ApiError("NOT_IMPLEMENTED", "Not implemented"))
-    suspend fun getReceiptQc(receiptId: Long): ApiResult<org.example.project.dto.ReceiptQcDto> =
-        ApiResult.Error(org.example.project.dto.ApiError("NOT_IMPLEMENTED", "Not implemented"))
+    ): ApiResult<ReceiptDto>
+    suspend fun getReceiptQc(receiptId: Long): ApiResult<org.example.project.dto.ReceiptQcDto>
     suspend fun inspectReceiptQc(
         receiptId: Long,
         request: org.example.project.dto.InspectReceiptQcRequest
-    ): ApiResult<org.example.project.dto.ReceiptQcDto> =
-        ApiResult.Error(org.example.project.dto.ApiError("NOT_IMPLEMENTED", "Not implemented"))
+    ): ApiResult<org.example.project.dto.ReceiptQcDto>
     suspend fun listMovements(
         warehouseId: Long? = null,
         nomenclatureId: Long? = null,
         type: String? = null,
         limit: Int = 100
-    ): ApiResult<List<org.example.project.dto.StockMovementDto>> = ApiResult.Success(emptyList())
-    suspend fun listLowStock(): ApiResult<List<org.example.project.dto.LowStockItemDto>> = ApiResult.Success(emptyList())
-    suspend fun listLots(nomenclatureId: Long? = null): ApiResult<List<org.example.project.dto.LotDto>> =
-        ApiResult.Success(emptyList())
-    suspend fun listSerials(nomenclatureId: Long? = null): ApiResult<List<org.example.project.dto.SerialItemDto>> =
-        ApiResult.Success(emptyList())
+    ): ApiResult<List<org.example.project.dto.StockMovementDto>>
+    suspend fun listLowStock(): ApiResult<List<org.example.project.dto.LowStockItemDto>>
+    suspend fun listLots(nomenclatureId: Long? = null): ApiResult<List<org.example.project.dto.LotDto>>
+    suspend fun listSerials(nomenclatureId: Long? = null): ApiResult<List<org.example.project.dto.SerialItemDto>>
 
     /** Поздняя связь проведённой приёмки с заказом или накладной. */
     suspend fun linkReceipt(id: Long, request: LinkReceiptRequest): ApiResult<ReceiptDto>

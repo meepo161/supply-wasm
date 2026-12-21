@@ -8,6 +8,9 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.config.*
 import io.ktor.server.testing.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.serializer
 import org.example.project.dto.*
@@ -116,6 +119,59 @@ class WmsWriteOffRoutesTest {
         val stock = getStock(client, warehouse.id, nomenclature.id).first()
         assertQty("10", stock.physicalQty)
         assertQty("8", stock.reservedQty)
+    }
+
+    @Test
+    fun `concurrent write-offs cannot oversell free stock`() = testApp {
+        val admin = jsonClient()
+        createUserWithRole(admin, "keeper1", "password", "Keeper One", wmsPermissions())
+        createUserWithRole(admin, "keeper2", "password", "Keeper Two", wmsPermissions())
+        val client1 = loginClient("keeper1", "password")
+        val client2 = loginClient("keeper2", "password")
+
+        val warehouse = createWarehouse(client1, "WH-CONC")
+        val cell = createLocation(client1, warehouse.id, "C-01")
+        val nomenclature = createNomenclature(client1, "MAT-CONC")
+        postInitialStock(client1, warehouse.id, cell.id, nomenclature.id, "10")
+        val limitSet = client1.put("/api/wms/write-off-limit/${warehouse.id}") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(SetWriteOffLimitRequest("100")))
+        }
+        assertEquals(HttpStatusCode.OK, limitSet.status, limitSet.bodyAsText())
+
+        val doc1 = createWriteOff(client1, warehouse.id, WriteOffReasonType.DAMAGE, "Повреждение 1", cell.id, nomenclature.id, "8")
+            .bodyAs<ApiResponse<WriteOffDto>>().data!!
+        val doc2 = createWriteOff(client2, warehouse.id, WriteOffReasonType.LOSS, "Утеря 2", cell.id, nomenclature.id, "8")
+            .bodyAs<ApiResponse<WriteOffDto>>().data!!
+
+        val results = coroutineScope {
+            listOf(
+                async {
+                    client1.post("/api/wms/write-offs/${doc1.id}/post") {
+                        contentType(ContentType.Application.Json)
+                        setBody(stringify(WriteOffActionRequest(doc1.version, "conc-post-1")))
+                    }
+                },
+                async {
+                    client2.post("/api/wms/write-offs/${doc2.id}/post") {
+                        contentType(ContentType.Application.Json)
+                        setBody(stringify(WriteOffActionRequest(doc2.version, "conc-post-2")))
+                    }
+                }
+            ).awaitAll()
+        }
+
+        val statuses = results.map { it.status }.sortedBy { it.value }
+        assertEquals(
+            listOf(HttpStatusCode.OK, HttpStatusCode.Conflict),
+            statuses,
+            "Expected exactly one success and one conflict, got ${results.map { "${it.status}:${it.bodyAsText()}" }}"
+        )
+
+        val stock = getStock(client1, warehouse.id, nomenclature.id).first()
+        assertQty("2", stock.physicalQty)
+        assertQty("2", stock.availableQty)
+        assertEquals(1, countMovements(warehouse.id, nomenclature.id, "WRITE_OFF"))
     }
 
     @Test

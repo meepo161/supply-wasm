@@ -31,6 +31,28 @@ fun ConversationKind.localizedName(): String = when (this) {
     ConversationKind.CHANNEL -> "Каналы"
 }
 
+/** Единственное число для карточки, шапки и диалога пересылки. */
+fun ConversationKind.localizedSingularName(): String = when (this) {
+    ConversationKind.DIRECT -> "Личный чат"
+    ConversationKind.GROUP -> "Групповой чат"
+    ConversationKind.PROJECT -> "Проект"
+    ConversationKind.TASK -> "Задача"
+    ConversationKind.CHANNEL -> "Канал"
+}
+
+/** Русское склонение: ruPlural(1, "ответ", "ответа", "ответов") -> "1 ответ". */
+fun ruPlural(count: Int, one: String, few: String, many: String): String {
+    val abs = kotlin.math.abs(count) % 100
+    val last = abs % 10
+    val form = when {
+        abs in 11..19 -> many
+        last == 1 -> one
+        last in 2..4 -> few
+        else -> many
+    }
+    return "$count $form"
+}
+
 fun ConversationListFilter.localizedName(): String = when (this) {
     ConversationListFilter.ALL -> "Все"
     ConversationListFilter.UNREAD -> "Непрочитанные"
@@ -78,8 +100,9 @@ fun applyConversationDialogState(
     if (item.kind == updated.kind && item.id == updated.id) updated else item
 }
 
-/** Отображаемое название: для личного чата без title — имя собеседника. */
+/** Отображаемое название: для «Избранного» — «Избранное», для личного чата без title — имя собеседника. */
 fun ConversationDto.displayTitle(currentUserId: Long): String {
+    if (isSavedMessages) return "Избранное"
     val explicit = title?.takeIf { it.isNotBlank() }
     if (explicit != null) return explicit
     return when (kind) {

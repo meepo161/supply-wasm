@@ -66,7 +66,7 @@ class ChatApiClient(private val client: HttpClient) : ChatRepository {
         outgoing: Flow<String>
     ): Flow<TaskChatRealtimeEvent> = flow {
         client.webSocket(
-            urlString = "/api/tasks/$taskId/chat/ws",
+            urlString = ApiServer.socketUrl + "/api/tasks/$taskId/chat/ws",
             request = {
                 realtimeCursorParameters(after, afterEvent).forEach { (name, value) -> parameter(name, value) }
             }

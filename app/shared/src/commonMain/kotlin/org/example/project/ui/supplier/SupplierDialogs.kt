@@ -9,12 +9,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import org.example.project.ui.theme.SelectableText as Text
@@ -73,7 +70,7 @@ private fun CreateSupplierDialog(state: SupplierUiState, viewModel: SupplierView
         width = 640.dp
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             state.operationError?.let { ErrorMessageCard(error = it) }
@@ -195,7 +192,7 @@ private fun EditSupplierDialog(state: SupplierUiState, viewModel: SupplierViewMo
         width = 620.dp
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             state.operationError?.let { ErrorMessageCard(error = it) }
@@ -420,7 +417,7 @@ private fun CategoriesDialog(state: SupplierUiState, viewModel: SupplierViewMode
         width = 560.dp
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             state.operationError?.let { ErrorMessageCard(error = it) }
@@ -865,7 +862,7 @@ private fun EditOfferDialog(state: SupplierUiState, viewModel: SupplierViewModel
         width = 700.dp
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             state.operationError?.let { ErrorMessageCard(error = it) }

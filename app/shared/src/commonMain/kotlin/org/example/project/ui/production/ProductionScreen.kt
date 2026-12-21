@@ -1,5 +1,6 @@
 package org.example.project.ui.production
 
+import org.example.project.ui.theme.ErpFormRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -117,7 +118,7 @@ fun ProductionScreen(
             onDismiss = viewModel::dismissDialog
         ) {
             state.operationError?.let { ErrorMessageCard(error = it) }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ErpFormRow {
                 org.example.project.ui.components.SearchableDropdown(
                     items = nonconformityCategories,
                     selected = nonconformityCategories.firstOrNull { it.first == category },

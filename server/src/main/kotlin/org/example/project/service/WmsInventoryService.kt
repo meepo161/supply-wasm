@@ -50,7 +50,7 @@ class WmsInventoryService(
     private val dsl: DSLContext
 ) {
 
-    data class CommandResponse(val status: HttpStatusCode, val body: String)
+    data class CommandResponse(val status: HttpStatusCode, val body: String, val replayed: Boolean = false)
 
     fun create(request: CreateInventoryRequest, currentUser: CurrentUser): CommandResponse {
         currentUser.requirePermission("wms", "post")
@@ -568,7 +568,8 @@ class WmsInventoryService(
                     }
                     return@TransactionalCallable CommandResponse(
                         HttpStatusCode.fromValue(existing.responseStatus),
-                        existing.responseBody
+                        existing.responseBody,
+                        replayed = true
                     )
                 }
                 val (entityId, dto) = work()
@@ -586,7 +587,7 @@ class WmsInventoryService(
             if (e.sqlState() == "23505" && e.message?.contains("uq_wms_inventory_idempotency") == true) {
                 val existing = inventoryRepository.findIdempotency(currentUser.userId, operation, idempotencyKey)
                 if (existing != null && matches(existing.requestHash, existing.inventoryId)) {
-                    return CommandResponse(HttpStatusCode.fromValue(existing.responseStatus), existing.responseBody)
+                    return CommandResponse(HttpStatusCode.fromValue(existing.responseStatus), existing.responseBody, replayed = true)
                 }
                 throw ConflictException("Idempotency key was already used with a different request")
             }

@@ -15,8 +15,9 @@ class SessionService(
     private val config: AppConfig
 ) {
 
-    fun createSession(userId: Long): UUID {
-        val expiresAt = OffsetDateTime.now().plusMinutes(config.sessionTtlMinutes)
+    fun createSession(userId: Long, rememberMe: Boolean = false): UUID {
+        val ttlMinutes = if (rememberMe) config.rememberSessionTtlMinutes else config.sessionTtlMinutes
+        val expiresAt = OffsetDateTime.now().plusMinutes(ttlMinutes)
         return sessionRepository.create(userId, expiresAt)
     }
 

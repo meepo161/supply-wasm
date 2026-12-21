@@ -200,13 +200,19 @@ class ConversationApiClient(private val client: HttpClient) : ConversationReposi
         conversationId: Long,
         messageId: Long,
         emoji: String,
-        kind: ConversationKind? = null
+        kind: ConversationKind? = null,
+        add: Boolean = true
     ): ApiResult<List<ReactionSummaryDto>> = execute {
         if (kind == ConversationKind.TASK || conversationId < 0) {
             val taskId = if (conversationId < 0) -conversationId else conversationId
-            client.put("/api/tasks/$taskId/chat/messages/$messageId/reactions/${emoji.encodeURLPathPart()}") {
-                contentType(ContentType.Application.Json)
-                setBody(ReactionRequest(emoji))
+            val path = "/api/tasks/$taskId/chat/messages/$messageId/reactions/${emoji.encodeURLPathPart()}"
+            if (add) {
+                client.put(path) {
+                    contentType(ContentType.Application.Json)
+                    setBody(ReactionRequest(emoji))
+                }
+            } else {
+                client.delete(path)
             }
         } else {
             client.post("/api/conversations/$conversationId/messages/$messageId/reactions") {
@@ -351,7 +357,7 @@ class ConversationApiClient(private val client: HttpClient) : ConversationReposi
             "/api/conversations/$conversationId/ws"
         }
         client.webSocket(
-            urlString = path,
+            urlString = ApiServer.socketUrl + path,
             request = {
                 realtimeCursorParameters(after, afterEvent).forEach { (name, value) -> parameter(name, value) }
             }

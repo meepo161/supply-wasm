@@ -6,7 +6,8 @@ import kotlinx.serialization.Serializable
 enum class AttachmentEntityType {
     TASK,
     PROJECT,
-    NOMENCLATURE
+    NOMENCLATURE,
+    CONTRACT_REPORT
 }
 
 @Serializable

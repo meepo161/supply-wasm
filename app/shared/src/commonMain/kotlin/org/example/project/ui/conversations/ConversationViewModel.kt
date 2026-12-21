@@ -52,6 +52,7 @@ import org.example.project.dto.SendChatMessageRequest
 import org.example.project.dto.TaskDto
 import org.example.project.dto.UserDto
 import org.example.project.dto.UserOptionDto
+import org.example.project.dto.UserPresenceStatus
 import org.example.project.ui.tasks.firstUnreadMessageId
 
 /**
@@ -80,7 +81,13 @@ class ConversationViewModel(
     private var historyJob: Job? = null
     private var queryJob: Job? = null
     private var messageSearchJob: Job? = null
+    private var openThreadJob: Job? = null
     private var messageSearchGeneration = 0L
+    private var threadReplySending = false
+    private var threadReplyToken = 0L
+    private var confirmedPresence: UserPresenceStatus = UserPresenceStatus.ONLINE
+    private var presenceRequestVersion = 0L
+    private val typingClearJobs = mutableMapOf<String, Job>()
     private val localState = ConversationLocalStateStore()
     private val reconnectCursors = mutableMapOf<String, ConversationReconnectCursor>()
     private val lastReadRequests = mutableMapOf<String, Long>()
@@ -249,6 +256,7 @@ class ConversationViewModel(
         val navigation = navigationGate.next()
         messageSearchGeneration++
         messageSearchJob?.cancel()
+        cancelConversationTransientJobs()
         realtimeJob?.cancel()
         realtimeJob = null
         historyJob?.cancel()
@@ -256,12 +264,8 @@ class ConversationViewModel(
         realtimeMerger = ConversationRealtimeMerger(
             initialEventId = reconnectCursors[conversation.localKey()]?.lastEventId ?: 0
         )
-        val prevKey = _uiState.value.selectedConversation?.localKey()
-        val updatedDrafts = if (prevKey != null) {
-            val d = localState.draft(prevKey)
-            if (d.isBlank()) _uiState.value.drafts - prevKey else _uiState.value.drafts + (prevKey to d)
-        } else _uiState.value.drafts
-        _uiState.value = _uiState.value.copy(
+        val updatedDrafts = saveCurrentDraftBeforeLeaving()
+        _uiState.value = _uiState.value.withResetConversationTransientState().copy(
             selectedConversation = conversation,
             messages = restoredMessages(conversation, isLoading = true),
             drafts = updatedDrafts
@@ -274,7 +278,14 @@ class ConversationViewModel(
                         navigationGate.isCurrent(navigation) &&
                         isSameConversation(_uiState.value.selectedConversation, conversation.id, conversation.kind)
                     ) {
-                        _uiState.value = _uiState.value.copy(selectedConversation = fresh.data)
+                        val pinnedIds = fresh.data.pinnedMessages.map { it.messageId }.toSet()
+                        if (pinnedIds.isNotEmpty()) {
+                            realtimeMerger.updatePinnedMessages(pinnedIds)
+                        }
+                        _uiState.value = _uiState.value.copy(
+                            selectedConversation = fresh.data,
+                            messages = _uiState.value.messages.copy(messages = realtimeMerger.messages)
+                        )
                     }
                 }
             }
@@ -311,13 +322,16 @@ class ConversationViewModel(
         if (current?.kind == ConversationKind.PROJECT && current.projectId == projectId && current.id > 0) return
         messageSearchGeneration++
         messageSearchJob?.cancel()
+        cancelConversationTransientJobs()
         realtimeJob?.cancel()
         realtimeJob = null
         historyJob?.cancel()
         historyJob = null
-        _uiState.value = _uiState.value.copy(
+        val updatedDrafts = saveCurrentDraftBeforeLeaving()
+        _uiState.value = _uiState.value.withResetConversationTransientState().copy(
             selectedConversation = null,
-            messages = ConversationMessagesUiState(isLoading = true)
+            messages = ConversationMessagesUiState(isLoading = true),
+            drafts = updatedDrafts
         )
         coroutineScope.launch {
             if (!navigationGate.isCurrent(navigation)) return@launch
@@ -336,13 +350,16 @@ class ConversationViewModel(
         navigationGate.next()
         messageSearchGeneration++
         messageSearchJob?.cancel()
+        cancelConversationTransientJobs()
         realtimeJob?.cancel()
         realtimeJob = null
         historyJob?.cancel()
         historyJob = null
-        _uiState.value = _uiState.value.copy(
+        val updatedDrafts = saveCurrentDraftBeforeLeaving()
+        _uiState.value = _uiState.value.withResetConversationTransientState().copy(
             selectedConversation = null,
-            messages = ConversationMessagesUiState()
+            messages = ConversationMessagesUiState(),
+            drafts = updatedDrafts
         )
     }
 
@@ -485,6 +502,9 @@ class ConversationViewModel(
 
     fun pickFile() {
         val selected = _uiState.value.selectedConversation ?: return
+        if (!selected.canWrite || _uiState.value.messages.isSending || _uiState.value.messages.editingMessageId != null) {
+            return
+        }
         val key = selected.localKey()
         pickAttachmentFile(
             onPicked = { addPendingFile(selected, key, it) },
@@ -496,7 +516,9 @@ class ConversationViewModel(
 
     fun dropFiles(event: DragAndDropEvent): Boolean {
         val selected = _uiState.value.selectedConversation ?: return false
-        if (!selected.canWrite || _uiState.value.messages.isSending) return false
+        if (!selected.canWrite || _uiState.value.messages.isSending || _uiState.value.messages.editingMessageId != null) {
+            return false
+        }
         val key = selected.localKey()
         return event.readAttachmentFiles(
             onPicked = { addPendingFile(selected, key, it) },
@@ -741,7 +763,7 @@ class ConversationViewModel(
             else -> messageId + 1
         }
         var after = if (before == null && loaded.isNotEmpty()) loaded.last().id else null
-        repeat(MAX_SEARCH_TARGET_PAGES) {
+        for (page in 0 until MAX_SEARCH_TARGET_PAGES) {
             val result = conversationRepository.listMessages(
                 selected.id,
                 after = after,
@@ -769,12 +791,12 @@ class ConversationViewModel(
                         showSearchTarget(messageId)
                         return
                     }
-                    if (result.data.messages.isEmpty()) return@repeat
+                    if (result.data.messages.isEmpty()) break
                     if (before != null) {
-                        if (!result.data.hasMore) return@repeat
+                        if (!result.data.hasMore) break
                         before = result.data.nextBefore ?: result.data.messages.last().id
                     } else {
-                        if (!result.data.hasMore) return@repeat
+                        if (!result.data.hasMore) break
                         after = result.data.nextAfter ?: result.data.messages.last().id
                     }
                 }
@@ -824,24 +846,37 @@ class ConversationViewModel(
                         ConversationRealtimeEvent.Message(result.data, ConversationMessageEventType.EDITED)
                     )
                     if (localState.draft(key) == content) localState.setDraft(key, restoredDraft)
-                    if (
-                        isSameConversation(_uiState.value.selectedConversation, selected.id, selected.kind) &&
-                        _uiState.value.messages.editingMessageId == message.id
-                    ) {
-                        _uiState.value = _uiState.value.copy(
-                            messages = _uiState.value.messages.copy(
-                                draft = restoredDraft,
-                                editingMessageId = null,
-                                draftBeforeEditing = null,
-                                isSending = false,
-                                sendError = null
+                    if (isSameConversation(_uiState.value.selectedConversation, selected.id, selected.kind)) {
+                        if (_uiState.value.messages.editingMessageId == message.id) {
+                            val updatedDrafts = if (restoredDraft.isBlank()) {
+                                _uiState.value.drafts - key
+                            } else {
+                                _uiState.value.drafts + (key to restoredDraft)
+                            }
+                            _uiState.value = _uiState.value.copy(
+                                drafts = updatedDrafts,
+                                messages = _uiState.value.messages.copy(
+                                    draft = restoredDraft,
+                                    editingMessageId = null,
+                                    draftBeforeEditing = null,
+                                    isSending = false,
+                                    sendError = null
+                                )
                             )
+                        } else {
+                            _uiState.value = _uiState.value.copy(
+                                messages = _uiState.value.messages.copy(isSending = false)
+                            )
+                        }
+                    }
+                }
+                is ApiResult.Error -> {
+                    if (isSameConversation(_uiState.value.selectedConversation, selected.id, selected.kind)) {
+                        _uiState.value = _uiState.value.copy(
+                            messages = _uiState.value.messages.copy(isSending = false, sendError = result.error)
                         )
                     }
                 }
-                is ApiResult.Error -> _uiState.value = _uiState.value.copy(
-                    messages = _uiState.value.messages.copy(isSending = false, sendError = result.error)
-                )
             }
         }
     }
@@ -852,21 +887,52 @@ class ConversationViewModel(
         val client = conversationRepository as? ConversationApiClient ?: return
         coroutineScope.launch {
             when (val result = client.revokeMessage(selected.id, message.id, message.version)) {
-                is ApiResult.Success -> applyRealtimeEvent(
-                    selected.id,
-                    selected.kind,
-                    ConversationRealtimeEvent.Message(result.data, ConversationMessageEventType.REVOKED)
-                )
-                is ApiResult.Error -> _uiState.value = _uiState.value.copy(
-                    messages = _uiState.value.messages.copy(error = result.error)
-                )
+                is ApiResult.Success -> {
+                    applyRealtimeEvent(
+                        selected.id,
+                        selected.kind,
+                        ConversationRealtimeEvent.Message(result.data, ConversationMessageEventType.REVOKED)
+                    )
+                    if (
+                        isSameConversation(_uiState.value.selectedConversation, selected.id, selected.kind) &&
+                        _uiState.value.messages.editingMessageId == message.id
+                    ) {
+                        cancelEditingMessage()
+                    }
+                }
+                is ApiResult.Error -> {
+                    if (isSameConversation(_uiState.value.selectedConversation, selected.id, selected.kind)) {
+                        _uiState.value = _uiState.value.copy(
+                            messages = _uiState.value.messages.copy(error = result.error)
+                        )
+                    }
+                }
             }
         }
     }
 
-    fun forwardMessage(message: ConversationMessageDto, target: ConversationListItemDto) {
+    fun forwardMessage(
+        message: ConversationMessageDto,
+        target: ConversationListItemDto,
+        onResult: (Boolean, ApiError?) -> Unit = { _, _ -> }
+    ) {
         val selected = _uiState.value.selectedConversation ?: return
-        if (!selected.canWrite || message.revokedAt != null || !target.canWrite) return
+        if (message.revokedAt != null || !target.canWrite) return
+        val sourceIsTask = selected.kind == ConversationKind.TASK
+        val targetIsTask = target.kind == ConversationKind.TASK
+        if (sourceIsTask != targetIsTask) {
+            val err = ApiError(
+                "FORWARD_KIND_MISMATCH",
+                if (sourceIsTask) {
+                    "Сообщения из обсуждения задачи можно пересылать только в другую задачу"
+                } else {
+                    "Сообщения из чата нельзя пересылать в обсуждение задачи"
+                }
+            )
+            _uiState.value = _uiState.value.copy(messages = _uiState.value.messages.copy(actionError = err))
+            onResult(false, err)
+            return
+        }
         val client = conversationRepository as? ConversationApiClient ?: return
         coroutineScope.launch {
             when (
@@ -876,12 +942,106 @@ class ConversationViewModel(
                     ForwardMessageRequest(target.kind, target.id, newIdempotencyKey())
                 )
             ) {
-                is ApiResult.Success -> _uiState.value = _uiState.value.copy(
-                    messages = _uiState.value.messages.copy(actionError = null)
-                )
-                is ApiResult.Error -> _uiState.value = _uiState.value.copy(
-                    messages = _uiState.value.messages.copy(actionError = result.error)
-                )
+                is ApiResult.Success -> {
+                    if (isSameConversation(_uiState.value.selectedConversation, selected.id, selected.kind)) {
+                        _uiState.value = _uiState.value.copy(
+                            messages = _uiState.value.messages.copy(actionError = null)
+                        )
+                    }
+                    onResult(true, null)
+                }
+                is ApiResult.Error -> {
+                    if (isSameConversation(_uiState.value.selectedConversation, selected.id, selected.kind)) {
+                        _uiState.value = _uiState.value.copy(
+                            messages = _uiState.value.messages.copy(actionError = result.error)
+                        )
+                    }
+                    onResult(false, result.error)
+                }
+            }
+        }
+    }
+
+    /** Пересылает сообщение сотруднику напрямую (при необходимости создаёт/открывает DIRECT-чат). */
+    fun forwardToUser(
+        message: ConversationMessageDto,
+        peerUserId: Long,
+        onResult: (Boolean, ApiError?) -> Unit = { _, _ -> }
+    ) {
+        val selected = _uiState.value.selectedConversation ?: return
+        if (message.revokedAt != null || selected.kind == ConversationKind.TASK) {
+            val err = ApiError("FORWARD_KIND_MISMATCH", "Сообщения из задачи нельзя пересылать в личный чат")
+            onResult(false, err)
+            return
+        }
+        val client = conversationRepository as? ConversationApiClient ?: return
+        coroutineScope.launch {
+            val created = conversationRepository.create(
+                CreateConversationRequest(kind = ConversationKind.DIRECT, memberIds = listOf(peerUserId))
+            )
+            when (created) {
+                is ApiResult.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        messages = _uiState.value.messages.copy(actionError = created.error)
+                    )
+                    onResult(false, created.error)
+                }
+                is ApiResult.Success -> {
+                    val target = created.data
+                    when (
+                        val fwd = client.forwardMessage(
+                            selected.id,
+                            message.id,
+                            ForwardMessageRequest(ConversationKind.DIRECT, target.id, newIdempotencyKey())
+                        )
+                    ) {
+                        is ApiResult.Success -> {
+                            loadConversations()
+                            onResult(true, null)
+                        }
+                        is ApiResult.Error -> {
+                            _uiState.value = _uiState.value.copy(
+                                messages = _uiState.value.messages.copy(actionError = fwd.error)
+                            )
+                            onResult(false, fwd.error)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Пересылает сообщение в «Избранное» (личные заметки). */
+    fun forwardToSavedMessages(
+        message: ConversationMessageDto,
+        onResult: (Boolean, ApiError?) -> Unit = { _, _ -> }
+    ) {
+        val selected = _uiState.value.selectedConversation ?: return
+        if (message.revokedAt != null || selected.kind == ConversationKind.TASK) {
+            val err = ApiError("FORWARD_KIND_MISMATCH", "Сообщения из задачи нельзя пересылать в «Избранное»")
+            onResult(false, err)
+            return
+        }
+        val client = conversationRepository as? ConversationApiClient ?: return
+        coroutineScope.launch {
+            when (val saved = conversationRepository.getOrCreateSavedMessages()) {
+                is ApiResult.Error -> onResult(false, saved.error)
+                is ApiResult.Success -> {
+                    val target = saved.data
+                    when (
+                        val fwd = client.forwardMessage(
+                            selected.id,
+                            message.id,
+                            ForwardMessageRequest(target.kind, target.id, newIdempotencyKey())
+                        )
+                    ) {
+                        is ApiResult.Success -> {
+                            loadConversations()
+                            onResult(true, null)
+                        }
+                        is ApiResult.Error -> onResult(false, fwd.error)
+                    }
+                }
             }
         }
     }
@@ -890,16 +1050,22 @@ class ConversationViewModel(
         val selected = _uiState.value.selectedConversation ?: return
         if (!selected.canWrite) return
         val client = conversationRepository as? ConversationApiClient ?: return
+        val message = _uiState.value.messages.messages.find { it.id == messageId }
+        val add = message?.reactions?.find { it.emoji == emoji }?.reactedByMe != true
         coroutineScope.launch {
-            when (val result = client.toggleReaction(selected.id, messageId, emoji, selected.kind)) {
+            when (val result = client.toggleReaction(selected.id, messageId, emoji, selected.kind, add = add)) {
                 is ApiResult.Success -> applyRealtimeEvent(
                     selected.id,
                     selected.kind,
                     ConversationRealtimeEvent.Reaction(messageId, result.data)
                 )
-                is ApiResult.Error -> _uiState.value = _uiState.value.copy(
-                    messages = _uiState.value.messages.copy(error = result.error)
-                )
+                is ApiResult.Error -> {
+                    if (isSameConversation(_uiState.value.selectedConversation, selected.id, selected.kind)) {
+                        _uiState.value = _uiState.value.copy(
+                            messages = _uiState.value.messages.copy(error = result.error)
+                        )
+                    }
+                }
             }
         }
     }
@@ -1190,16 +1356,18 @@ class ConversationViewModel(
         localState.clearSensitive(key)
         reconnectCursors -= key
         lastReadRequests -= key
+        cancelConversationTransientJobs()
         realtimeJob?.cancel()
         realtimeJob = null
         historyJob?.cancel()
         historyJob = null
         val serverId = if (kind == ConversationKind.TASK) -conversationId else conversationId
-        _uiState.value = _uiState.value.copy(
+        _uiState.value = _uiState.value.withResetConversationTransientState().copy(
             items = _uiState.value.items.filterNot { it.kind == kind && it.id == serverId },
             conversations = _uiState.value.conversations.filterNot {
                 it.kind == kind && it.id == conversationId
             },
+            drafts = _uiState.value.drafts - key,
             selectedConversation = null,
             messages = ConversationMessagesUiState(
                 error = ApiError("CONVERSATION_ACCESS_ENDED", "Доступ к обсуждению завершён")
@@ -1258,6 +1426,11 @@ class ConversationViewModel(
         event: ConversationRealtimeEvent
     ) {
         if (!isSameConversation(_uiState.value.selectedConversation, conversationId, kind)) return
+        val previousMessage = if (event is ConversationRealtimeEvent.Message) {
+            realtimeMerger.messages.find { it.id == event.message.id }
+        } else {
+            null
+        }
         val applied = realtimeMerger.apply(event)
         reconnectCursors.getOrPut(conversationKey(kind, conversationId)) {
             ConversationReconnectCursor()
@@ -1272,13 +1445,36 @@ class ConversationViewModel(
         )
         when (event) {
             is ConversationRealtimeEvent.Message -> {
-                applyListPreview(kind, conversationId, event.message)
-                if (
-                    event.type == ConversationMessageEventType.MESSAGE &&
-                    _uiState.value.messages.viewingLatest &&
-                    _uiState.value.messages.messages.lastOrNull()?.id == event.message.id
-                ) {
-                    _uiState.value.selectedConversation?.let { markConversationRead(it, event.message.id) }
+                val msg = event.message
+                applyListPreview(kind, conversationId, msg)
+                when (event.type) {
+                    ConversationMessageEventType.MESSAGE -> {
+                        if (
+                            _uiState.value.messages.viewingLatest &&
+                            _uiState.value.messages.messages.lastOrNull()?.id == msg.id
+                        ) {
+                            _uiState.value.selectedConversation?.let { markConversationRead(it, msg.id) }
+                        }
+                    }
+                    ConversationMessageEventType.REVOKED -> {
+                        val selectedNow = _uiState.value.selectedConversation
+                        if (selectedNow != null && selectedNow.pinnedMessages.any { it.messageId == msg.id }) {
+                            _uiState.value = _uiState.value.copy(
+                                selectedConversation = selectedNow.copy(
+                                    pinnedMessages = selectedNow.pinnedMessages.filterNot { it.messageId == msg.id }
+                                )
+                            )
+                        }
+                        if (_uiState.value.activeThreadRoot?.id == msg.id) {
+                            _uiState.value = _uiState.value.copy(activeThreadRoot = msg.copy(content = ""))
+                        }
+                        if (_uiState.value.messages.editingMessageId == msg.id) {
+                            cancelEditingMessage()
+                        }
+                    }
+                    ConversationMessageEventType.EDITED -> {
+                        handleEditedRealtimeMessage(conversationId, kind, msg, previousMessage)
+                    }
                 }
             }
             is ConversationRealtimeEvent.Pin -> {
@@ -1290,19 +1486,79 @@ class ConversationViewModel(
             }
             is ConversationRealtimeEvent.Typing -> {
                 if (event.userId != currentUser.id) {
-                    val name = event.fullName?.takeIf { it.isNotBlank() } ?: return
+                    val name = event.fullName.takeIf { it.isNotBlank() } ?: return
                     if (name !in _uiState.value.typingUsers) {
                         _uiState.value = _uiState.value.copy(typingUsers = _uiState.value.typingUsers + name)
                     }
-                    coroutineScope.launch {
+                    typingClearJobs[name]?.cancel()
+                    typingClearJobs[name] = coroutineScope.launch {
                         delay(4_000)
-                        _uiState.value = _uiState.value.copy(
-                            typingUsers = _uiState.value.typingUsers.filterNot { it == name }
-                        )
+                        if (isSameConversation(_uiState.value.selectedConversation, conversationId, kind)) {
+                            _uiState.value = _uiState.value.copy(
+                                typingUsers = _uiState.value.typingUsers.filterNot { it == name }
+                            )
+                        }
+                        typingClearJobs.remove(name)
                     }
                 }
             }
             else -> Unit
+        }
+    }
+
+    private fun handleEditedRealtimeMessage(
+        conversationId: Long,
+        kind: ConversationKind,
+        msg: ConversationMessageDto,
+        previousMessage: ConversationMessageDto?
+    ) {
+        val selectedNow = _uiState.value.selectedConversation
+        if (selectedNow != null) {
+            val inPinnedList = selectedNow.pinnedMessages.any { it.messageId == msg.id }
+            val pinChanged = (previousMessage != null && previousMessage.isPinned != msg.isPinned) ||
+                (msg.isPinned != inPinnedList)
+            val contentChangedInPinned = inPinnedList && previousMessage?.content != msg.content
+            if (pinChanged || contentChangedInPinned) {
+                val updatedPins = when {
+                    !msg.isPinned -> selectedNow.pinnedMessages.filterNot { it.messageId == msg.id }
+                    inPinnedList -> selectedNow.pinnedMessages.map { pin ->
+                        if (pin.messageId == msg.id) pin.copy(contentPreview = msg.content.take(140)) else pin
+                    }
+                    else -> selectedNow.pinnedMessages
+                }
+                if (updatedPins != selectedNow.pinnedMessages) {
+                    _uiState.value = _uiState.value.copy(
+                        selectedConversation = selectedNow.copy(pinnedMessages = updatedPins)
+                    )
+                }
+                if (msg.isPinned && !inPinnedList && conversationId > 0) {
+                    coroutineScope.launch {
+                        val fresh = conversationRepository.get(conversationId)
+                        if (
+                            fresh is ApiResult.Success &&
+                            isSameConversation(_uiState.value.selectedConversation, conversationId, kind)
+                        ) {
+                            val pinnedIds = fresh.data.pinnedMessages.map { it.messageId }.toSet()
+                            realtimeMerger.updatePinnedMessages(pinnedIds)
+                            _uiState.value = _uiState.value.copy(
+                                selectedConversation = _uiState.value.selectedConversation?.copy(
+                                    pinnedMessages = fresh.data.pinnedMessages
+                                ),
+                                messages = _uiState.value.messages.copy(messages = realtimeMerger.messages)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val currentRoot = _uiState.value.activeThreadRoot
+        if (currentRoot != null && msg.id == currentRoot.id) {
+            val replyCountChanged = currentRoot.threadReplyCount != msg.threadReplyCount
+            _uiState.value = _uiState.value.copy(activeThreadRoot = msg)
+            if (replyCountChanged && conversationId > 0) {
+                loadThreadMessages(conversationId, kind, msg.id)
+            }
         }
     }
 
@@ -1325,7 +1581,9 @@ class ConversationViewModel(
             when (val res = conversationRepository.listPresence()) {
                 is ApiResult.Success -> {
                     val map = res.data.associateBy { it.userId }
-                    val mine = map[currentUser.id]?.status ?: _uiState.value.myPresence
+                    val serverMine = map[currentUser.id]?.status
+                    if (serverMine != null) confirmedPresence = serverMine
+                    val mine = serverMine ?: _uiState.value.myPresence
                     _uiState.value = _uiState.value.copy(presenceByUser = map, myPresence = mine)
                 }
                 // Фоновое обновление присутствия: ошибки намеренно не показываем,
@@ -1335,52 +1593,62 @@ class ConversationViewModel(
         }
     }
 
-    fun setMyPresence(status: org.example.project.dto.UserPresenceStatus) {
+    fun setMyPresence(status: UserPresenceStatus) {
         if (released) return
-        _uiState.value = _uiState.value.copy(myPresence = status)
+        val version = ++presenceRequestVersion
+        _uiState.value = _uiState.value.copy(myPresence = status, error = null)
         coroutineScope.launch {
             when (val res = conversationRepository.updatePresence(status)) {
                 is ApiResult.Success -> {
+                    if (released) return@launch
+                    confirmedPresence = res.data.status
+                    if (presenceRequestVersion == version) {
+                        _uiState.value = _uiState.value.copy(
+                            presenceByUser = _uiState.value.presenceByUser + (currentUser.id to res.data),
+                            myPresence = res.data.status
+                        )
+                    }
+                }
+                is ApiResult.Error -> {
+                    if (released || presenceRequestVersion != version) return@launch
                     _uiState.value = _uiState.value.copy(
-                        presenceByUser = _uiState.value.presenceByUser + (currentUser.id to res.data),
-                        myPresence = res.data.status
+                        myPresence = confirmedPresence,
+                        error = res.error
                     )
                 }
-                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
             }
         }
     }
 
-    fun pinMessage(messageId: Long) {
-        val conv = _uiState.value.selectedConversation ?: return
-        if (conv.id <= 0) return
-        coroutineScope.launch {
-            when (val res = conversationRepository.pinMessage(conv.id, messageId)) {
-                is ApiResult.Success -> {
-                    if (_uiState.value.selectedConversation?.id == conv.id) {
-                        _uiState.value = _uiState.value.copy(
-                            selectedConversation = conv.copy(pinnedMessages = res.data)
-                        )
-                    }
-                }
-                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
-            }
-        }
-    }
+    fun pinMessage(messageId: Long) = updateMessagePin(messageId, pin = true)
 
-    fun unpinMessage(messageId: Long) {
+    fun unpinMessage(messageId: Long) = updateMessagePin(messageId, pin = false)
+
+    private fun updateMessagePin(messageId: Long, pin: Boolean) {
         val conv = _uiState.value.selectedConversation ?: return
         if (conv.id <= 0) return
         coroutineScope.launch {
-            when (val res = conversationRepository.unpinMessage(conv.id, messageId)) {
+            val res = if (pin) {
+                conversationRepository.pinMessage(conv.id, messageId)
+            } else {
+                conversationRepository.unpinMessage(conv.id, messageId)
+            }
+            if (!isSameConversation(_uiState.value.selectedConversation, conv.id, conv.kind)) return@launch
+            when (res) {
                 is ApiResult.Success -> {
-                    if (_uiState.value.selectedConversation?.id == conv.id) {
-                        _uiState.value = _uiState.value.copy(
-                            selectedConversation = conv.copy(pinnedMessages = res.data)
+                    val pinnedIds = res.data.map { it.messageId }.toSet()
+                    realtimeMerger.updatePinnedMessages(pinnedIds)
+                    _uiState.value = _uiState.value.copy(
+                        selectedConversation = _uiState.value.selectedConversation?.copy(pinnedMessages = res.data),
+                        messages = _uiState.value.messages.copy(
+                            messages = realtimeMerger.messages,
+                            actionError = null
                         )
-                    }
+                    )
                 }
-                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
+                is ApiResult.Error -> _uiState.value = _uiState.value.copy(
+                    messages = _uiState.value.messages.copy(actionError = res.error)
+                )
             }
         }
     }
@@ -1394,8 +1662,26 @@ class ConversationViewModel(
                 org.example.project.dto.CreatePollRequest(question, options, isAnonymous, isMultiple)
             )
             when (res) {
-                is ApiResult.Success -> refreshMessages()
-                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
+                is ApiResult.Success -> {
+                    applyListPreview(conv, res.data)
+                    applyRealtimeEvent(
+                        conv.id,
+                        conv.kind,
+                        ConversationRealtimeEvent.Message(res.data, ConversationMessageEventType.MESSAGE)
+                    )
+                    if (isSameConversation(_uiState.value.selectedConversation, conv.id, conv.kind)) {
+                        _uiState.value = _uiState.value.copy(
+                            messages = _uiState.value.messages.copy(actionError = null)
+                        )
+                    }
+                }
+                is ApiResult.Error -> {
+                    if (isSameConversation(_uiState.value.selectedConversation, conv.id, conv.kind)) {
+                        _uiState.value = _uiState.value.copy(
+                            messages = _uiState.value.messages.copy(actionError = res.error)
+                        )
+                    }
+                }
             }
         }
     }
@@ -1409,16 +1695,21 @@ class ConversationViewModel(
                 pollId,
                 org.example.project.dto.VotePollRequest(optionIds)
             )
+            if (!isSameConversation(_uiState.value.selectedConversation, conv.id, conv.kind)) return@launch
             when (res) {
                 is ApiResult.Success -> {
-                    val updated = _uiState.value.messages.messages.map {
-                        if (it.id == res.data.id) res.data else it
-                    }
+                    applyRealtimeEvent(
+                        conv.id,
+                        conv.kind,
+                        ConversationRealtimeEvent.Message(res.data, ConversationMessageEventType.EDITED)
+                    )
                     _uiState.value = _uiState.value.copy(
-                        messages = _uiState.value.messages.copy(messages = updated)
+                        messages = _uiState.value.messages.copy(actionError = null)
                     )
                 }
-                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
+                is ApiResult.Error -> _uiState.value = _uiState.value.copy(
+                    messages = _uiState.value.messages.copy(actionError = res.error)
+                )
             }
         }
     }
@@ -1429,48 +1720,108 @@ class ConversationViewModel(
         _uiState.value = _uiState.value.copy(
             activeThreadRoot = rootMessage,
             threadMessages = emptyList(),
-            threadLoading = true
+            threadLoading = true,
+            messages = _uiState.value.messages.copy(actionError = null)
         )
-        coroutineScope.launch {
-            when (val res = conversationRepository.listThread(conv.id, rootMessage.id)) {
-                is ApiResult.Success -> _uiState.value = _uiState.value.copy(
-                    threadMessages = res.data,
-                    threadLoading = false
-                )
-                is ApiResult.Error -> _uiState.value = _uiState.value.copy(threadLoading = false)
+        loadThreadMessages(conv.id, conv.kind, rootMessage.id)
+    }
+
+    private fun loadThreadMessages(conversationId: Long, kind: ConversationKind, rootMessageId: Long) {
+        openThreadJob?.cancel()
+        openThreadJob = coroutineScope.launch {
+            when (val res = conversationRepository.listThread(conversationId, rootMessageId)) {
+                is ApiResult.Success -> {
+                    if (
+                        isSameConversation(_uiState.value.selectedConversation, conversationId, kind) &&
+                        _uiState.value.activeThreadRoot?.id == rootMessageId
+                    ) {
+                        _uiState.value = _uiState.value.copy(
+                            threadMessages = res.data,
+                            threadLoading = false
+                        )
+                    }
+                }
+                is ApiResult.Error -> {
+                    if (
+                        isSameConversation(_uiState.value.selectedConversation, conversationId, kind) &&
+                        _uiState.value.activeThreadRoot?.id == rootMessageId
+                    ) {
+                        _uiState.value = _uiState.value.copy(
+                            threadLoading = false,
+                            threadError = res.error,
+                            messages = _uiState.value.messages.copy(actionError = res.error)
+                        )
+                    }
+                }
             }
         }
     }
 
     fun closeThread() {
+        openThreadJob?.cancel()
+        openThreadJob = null
         _uiState.value = _uiState.value.copy(
             activeThreadRoot = null,
             threadMessages = emptyList(),
-            threadLoading = false
+            threadLoading = false,
+            threadError = null
         )
     }
 
-    fun sendThreadReply(content: String) {
+    fun sendThreadReply(content: String, onSuccess: () -> Unit = {}) {
         val conv = _uiState.value.selectedConversation ?: return
         val root = _uiState.value.activeThreadRoot ?: return
-        if (conv.id <= 0 || content.isBlank()) return
+        if (
+            (!conv.canWrite && conv.kind != ConversationKind.CHANNEL) ||
+            conv.id <= 0 ||
+            root.revokedAt != null ||
+            content.isBlank() ||
+            threadReplySending
+        ) return
+        threadReplySending = true
+        val token = ++threadReplyToken
+        _uiState.value = _uiState.value.copy(threadError = null)
         coroutineScope.launch {
-            val res = conversationRepository.sendThreadReply(
-                conv.id,
-                root.id,
-                SendChatMessageRequest(content = content.trim(), idempotencyKey = newIdempotencyKey())
-            )
-            when (res) {
-                is ApiResult.Success -> {
-                    val updatedMessages = _uiState.value.messages.messages.map { msg ->
-                        if (msg.id == root.id) msg.copy(threadReplyCount = msg.threadReplyCount + 1) else msg
+            try {
+                val res = conversationRepository.sendThreadReply(
+                    conv.id,
+                    root.id,
+                    SendChatMessageRequest(content = content.trim(), idempotencyKey = newIdempotencyKey())
+                )
+                if (
+                    !isSameConversation(_uiState.value.selectedConversation, conv.id, conv.kind) ||
+                    _uiState.value.activeThreadRoot?.id != root.id
+                ) {
+                    return@launch
+                }
+                when (res) {
+                    is ApiResult.Success -> {
+                        val currentRoot = _uiState.value.activeThreadRoot ?: root
+                        val nextCount = maxOf(currentRoot.threadReplyCount, root.threadReplyCount + 1)
+                        realtimeMerger.updateThreadReplyCount(root.id, nextCount)
+                        val nextThreadMessages = if (_uiState.value.threadMessages.any { it.id == res.data.id }) {
+                            _uiState.value.threadMessages
+                        } else {
+                            _uiState.value.threadMessages + res.data
+                        }
+                        _uiState.value = _uiState.value.copy(
+                            activeThreadRoot = currentRoot.copy(threadReplyCount = nextCount),
+                            threadMessages = nextThreadMessages,
+                            threadError = null,
+                            messages = _uiState.value.messages.copy(
+                                messages = realtimeMerger.messages,
+                                actionError = null
+                            )
+                        )
+                        onSuccess()
                     }
-                    _uiState.value = _uiState.value.copy(
-                        threadMessages = _uiState.value.threadMessages + res.data,
-                        messages = _uiState.value.messages.copy(messages = updatedMessages)
+                    is ApiResult.Error -> _uiState.value = _uiState.value.copy(
+                        threadError = res.error,
+                        messages = _uiState.value.messages.copy(actionError = res.error)
                     )
                 }
-                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
+            } finally {
+                if (threadReplyToken == token) threadReplySending = false
             }
         }
     }
@@ -1478,6 +1829,8 @@ class ConversationViewModel(
     fun scheduleMessage(content: String, scheduledAt: String?, isSilent: Boolean) {
         val conv = _uiState.value.selectedConversation ?: return
         if (conv.id <= 0 || content.isBlank()) return
+        val key = conv.localKey()
+        val replyToId = _uiState.value.messages.replyToMessageId
         coroutineScope.launch {
             val res = conversationRepository.scheduleOrSendSilent(
                 conv.id,
@@ -1485,21 +1838,48 @@ class ConversationViewModel(
                     content = content.trim(),
                     scheduledAt = scheduledAt,
                     isSilent = isSilent,
-                    replyToMessageId = _uiState.value.messages.replyToMessageId,
+                    replyToMessageId = replyToId,
                     idempotencyKey = newIdempotencyKey()
                 )
             )
             when (res) {
                 is ApiResult.Success -> {
-                    updateDraft("")
-                    setReplyToMessageId(null)
-                    if (scheduledAt.isNullOrBlank()) {
-                        refreshMessages()
+                    localState.setDraft(key, "")
+                    localState.setReplyTo(key, null)
+                    val updatedDrafts = _uiState.value.drafts - key
+                    if (isSameConversation(_uiState.value.selectedConversation, conv.id, conv.kind)) {
+                        _uiState.value = _uiState.value.copy(
+                            drafts = updatedDrafts,
+                            messages = _uiState.value.messages.copy(
+                                draft = "",
+                                replyToMessageId = null,
+                                actionError = null
+                            )
+                        )
+                        if (scheduledAt.isNullOrBlank()) {
+                            applyListPreview(conv, res.data)
+                            applyRealtimeEvent(
+                                conv.id,
+                                conv.kind,
+                                ConversationRealtimeEvent.Message(res.data, ConversationMessageEventType.MESSAGE)
+                            )
+                        } else {
+                            loadScheduled()
+                        }
                     } else {
-                        loadScheduled()
+                        _uiState.value = _uiState.value.copy(drafts = updatedDrafts)
+                        if (scheduledAt.isNullOrBlank()) {
+                            applyListPreview(conv, res.data)
+                        }
                     }
                 }
-                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
+                is ApiResult.Error -> {
+                    if (isSameConversation(_uiState.value.selectedConversation, conv.id, conv.kind)) {
+                        _uiState.value = _uiState.value.copy(
+                            messages = _uiState.value.messages.copy(actionError = res.error)
+                        )
+                    }
+                }
             }
         }
     }
@@ -1508,9 +1888,13 @@ class ConversationViewModel(
         val conv = _uiState.value.selectedConversation ?: return
         if (conv.id <= 0) return
         coroutineScope.launch {
-            when (val res = conversationRepository.listScheduled(conv.id)) {
+            val res = conversationRepository.listScheduled(conv.id)
+            if (!isSameConversation(_uiState.value.selectedConversation, conv.id, conv.kind)) return@launch
+            when (res) {
                 is ApiResult.Success -> _uiState.value = _uiState.value.copy(scheduledMessages = res.data)
-                is ApiResult.Error -> _uiState.value = _uiState.value.copy(error = res.error)
+                is ApiResult.Error -> _uiState.value = _uiState.value.copy(
+                    messages = _uiState.value.messages.copy(actionError = res.error)
+                )
             }
         }
     }
@@ -1518,14 +1902,23 @@ class ConversationViewModel(
     fun summarizeActiveConversation() {
         val conv = _uiState.value.selectedConversation ?: return
         if (conv.id <= 0) return
-        _uiState.value = _uiState.value.copy(aiSummaryLoading = true, aiSummary = null)
+        _uiState.value = _uiState.value.copy(
+            aiSummaryLoading = true,
+            aiSummary = null,
+            messages = _uiState.value.messages.copy(actionError = null)
+        )
         coroutineScope.launch {
-            when (val res = conversationRepository.summarizeConversation(conv.id)) {
+            val res = conversationRepository.summarizeConversation(conv.id)
+            if (!isSameConversation(_uiState.value.selectedConversation, conv.id, conv.kind)) return@launch
+            when (res) {
                 is ApiResult.Success -> _uiState.value = _uiState.value.copy(
                     aiSummary = res.data,
                     aiSummaryLoading = false
                 )
-                is ApiResult.Error -> _uiState.value = _uiState.value.copy(aiSummaryLoading = false)
+                is ApiResult.Error -> _uiState.value = _uiState.value.copy(
+                    aiSummaryLoading = false,
+                    messages = _uiState.value.messages.copy(actionError = res.error)
+                )
             }
         }
     }
@@ -1599,6 +1992,44 @@ class ConversationViewModel(
         _uiState.value = _uiState.value.copy(items = items).withMergedEntries(currentUser)
     }
 
+    private fun saveCurrentDraftBeforeLeaving(): Map<String, String> {
+        val prevConv = _uiState.value.selectedConversation ?: return _uiState.value.drafts
+        val prevKey = prevConv.localKey()
+        val prevMessages = _uiState.value.messages
+        val draftToSave = if (prevMessages.editingMessageId != null) {
+            val restored = prevMessages.draftBeforeEditing.orEmpty()
+            localState.setDraft(prevKey, restored)
+            restored
+        } else {
+            localState.draft(prevKey)
+        }
+        return if (draftToSave.isBlank()) {
+            _uiState.value.drafts - prevKey
+        } else {
+            _uiState.value.drafts + (prevKey to draftToSave)
+        }
+    }
+
+    private fun cancelConversationTransientJobs() {
+        openThreadJob?.cancel()
+        openThreadJob = null
+        threadReplySending = false
+        threadReplyToken++
+        typingClearJobs.values.forEach { it.cancel() }
+        typingClearJobs.clear()
+    }
+
+    private fun ConversationsUiState.withResetConversationTransientState(): ConversationsUiState =
+        copy(
+            activeThreadRoot = null,
+            threadMessages = emptyList(),
+            threadLoading = false,
+            scheduledMessages = emptyList(),
+            typingUsers = emptyList(),
+            aiSummary = null,
+            aiSummaryLoading = false
+        )
+
     private fun restoredMessages(
         conversation: ConversationDto,
         isLoading: Boolean = false
@@ -1631,6 +2062,7 @@ class ConversationViewModel(
             navigationGate.next()
             messageSearchGeneration++
             messageSearchJob?.cancel()
+            cancelConversationTransientJobs()
             realtimeJob?.cancel()
             realtimeJob = null
             historyJob?.cancel()
@@ -1704,6 +2136,7 @@ data class ConversationsUiState(
     val activeThreadRoot: ConversationMessageDto? = null,
     val threadMessages: List<ConversationMessageDto> = emptyList(),
     val threadLoading: Boolean = false,
+    val threadError: ApiError? = null,
     val scheduledMessages: List<ConversationMessageDto> = emptyList(),
     val aiSummary: org.example.project.dto.ConversationAiSummaryDto? = null,
     val aiSummaryLoading: Boolean = false

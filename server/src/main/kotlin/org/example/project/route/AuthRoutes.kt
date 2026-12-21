@@ -15,7 +15,7 @@ import org.example.project.service.AuthService
 import org.example.project.service.SessionService
 import java.util.*
 
-private fun AppConfig.sessionCookie(value: String, maxAge: Int): Cookie = Cookie(
+private fun AppConfig.sessionCookie(value: String, maxAge: Int?): Cookie = Cookie(
     name = cookieName,
     value = value,
     httpOnly = true,
@@ -48,7 +48,7 @@ fun Route.authRoutes(authService: AuthService, sessionService: SessionService, c
             call.response.cookies.append(
                 config.sessionCookie(
                     value = token.toString(),
-                    maxAge = (config.sessionTtlMinutes * 60).toInt()
+                    maxAge = if (request.rememberMe) (config.rememberSessionTtlMinutes * 60).toInt() else null
                 )
             )
             call.respond(

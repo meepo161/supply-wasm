@@ -35,7 +35,8 @@ enum class AdminTab(val label: String) {
     USERS("Пользователи"),
     DEPARTMENTS("Подразделения"),
     ROLES("Роли"),
-    AUDIT("Журнал аудита")
+    AUDIT("Журнал аудита"),
+    ASSISTANT("Помощник ИИ")
 }
 
 sealed class AdminDialog {

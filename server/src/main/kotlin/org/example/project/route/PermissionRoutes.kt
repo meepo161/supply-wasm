@@ -36,7 +36,7 @@ fun Route.permissionRoutes(permissionService: PermissionService) {
             call.requirePermission("permissions", "delete")
             val id = call.parameters["id"]?.toLongOrNull() ?: throw ValidationException("Invalid permission id")
             permissionService.delete(id, call.currentUser())
-            call.respond(HttpStatusCode.NoContent, ApiResponse.success(Unit))
+            call.respond(HttpStatusCode.NoContent)
         }
     }
 }

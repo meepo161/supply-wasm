@@ -1,5 +1,6 @@
 package org.example.project.ui.wms
 
+import org.example.project.ui.tables.GridLabel
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import org.example.project.ui.tables.PersistentDataGrid
@@ -134,15 +135,15 @@ fun StockGrid(
     val hasLot = stock.any { !it.lotNumber.isNullOrBlank() }
     val hasSerial = stock.any { !it.serialNumber.isNullOrBlank() }
     val data = buildMap<String, List<Any?>> {
+        put("Номенклатура", stock.map { s ->
+            nomenclature.find { it.id == s.nomenclatureId }?.let { GridLabel(it.name, it.code) } ?: "Поз. #${s.nomenclatureId}"
+        })
         put("Склад", stock.map { s -> warehouses.find { it.id == s.warehouseId }?.name ?: "Склад #${s.warehouseId}" })
         put("Ячейка", stock.map { locationLabel(it.locationCode) })
-        put("Номенклатура", stock.map { s ->
-            nomenclature.find { it.id == s.nomenclatureId }?.let { "${it.code} · ${it.name}" } ?: "Поз. #${s.nomenclatureId}"
-        })
         put("Ед.", stock.map { s -> nomenclature.find { it.id == s.nomenclatureId }?.unit.orEmpty() })
         if (hasLot) put("Партия", stock.map { it.lotNumber.orEmpty() })
         if (hasSerial) put("Серия", stock.map { it.serialNumber.orEmpty() })
-        put("Физ.", stock.map { ErpFormat.qty(it.physicalQty) })
+        put("Факт", stock.map { ErpFormat.qty(it.physicalQty) })
         put("Резерв", stock.map { ErpFormat.qty(it.reservedQty) })
         put("Доступно", stock.map { ErpFormat.qty(it.availableQty) })
     }
@@ -150,7 +151,7 @@ fun StockGrid(
         data = data,
         modifier = modifier,
         tableKey = "wms-stock",
-        config = gridConfig,
+        config = gridConfig.copy(isVisibilityRowNumber = false),
         onClick = { selected ->
             selected.firstOrNull()?.first?.let { idx -> stock.getOrNull(idx)?.let(onClick) }
         }

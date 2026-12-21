@@ -79,6 +79,8 @@ class SupplierClaimService(
 
     fun create(request: CreateSupplierClaimRequest, currentUser: CurrentUser): SupplierClaimDto {
         currentUser.requirePermission("suppliers", "manage")
+        // The response reads the claim; reject missing read access before writing.
+        currentUser.requirePermission("suppliers", "read_any")
         if (request.description.isBlank()) {
             throw ValidationException("Claim description is required", mapOf("description" to "required"))
         }
@@ -127,6 +129,8 @@ class SupplierClaimService(
 
     fun transition(id: Long, request: TransitionSupplierClaimRequest, currentUser: CurrentUser): SupplierClaimDto {
         currentUser.requirePermission("suppliers", "manage")
+        // The response reads the claim; reject missing read access before writing.
+        currentUser.requirePermission("suppliers", "read_any")
         val existing = dsl.selectFrom(SUPPLIER_CLAIMS).where(SUPPLIER_CLAIMS.ID.eq(id)).fetchOne()
             ?: throw NotFoundException("supplier_claim", id)
         if ((existing.version ?: 0L) != request.version) {

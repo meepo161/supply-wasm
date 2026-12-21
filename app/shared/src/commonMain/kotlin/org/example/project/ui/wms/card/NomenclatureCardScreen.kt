@@ -451,4 +451,4 @@ internal fun plural(n: Int, one: String, few: String, many: String): String {
     }
 }
 
-internal val NeutralGrey = Color(0xFF55637A)
+internal val NeutralGrey = org.example.project.ui.theme.Brand.Slate

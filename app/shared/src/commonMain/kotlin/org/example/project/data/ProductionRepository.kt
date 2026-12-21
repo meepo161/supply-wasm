@@ -2,7 +2,6 @@ package org.example.project.data
 
 import org.example.project.dto.AddInstanceSoftwareRequest
 import org.example.project.dto.AllocateProductionMaterialRequest
-import org.example.project.dto.ApiError
 import org.example.project.dto.CancelProductionOrderRequest
 import org.example.project.dto.CompleteProductionOrderRequest
 import org.example.project.dto.ConsumeProductionMaterialRequest
@@ -70,54 +69,44 @@ interface ProductionRepository {
     suspend fun acceptInstance(id: Long): ApiResult<ProductInstanceDetailDto>
     suspend fun shipInstance(id: Long): ApiResult<ProductInstanceDetailDto>
 
-    suspend fun listMaterials(orderId: Long): ApiResult<List<ProductionOrderMaterialDto>> =
-        ApiResult.Success(emptyList())
+    suspend fun listMaterials(orderId: Long): ApiResult<List<ProductionOrderMaterialDto>>
 
-    suspend fun initMaterialsFromBom(orderId: Long): ApiResult<List<ProductionOrderMaterialDto>> =
-        ApiResult.Error(ApiError("NOT_IMPLEMENTED", "Not implemented"))
+    suspend fun initMaterialsFromBom(orderId: Long): ApiResult<List<ProductionOrderMaterialDto>>
 
     suspend fun allocateMaterial(
         orderId: Long,
         materialId: Long,
         request: AllocateProductionMaterialRequest
-    ): ApiResult<ProductionOrderMaterialDto> =
-        ApiResult.Error(ApiError("NOT_IMPLEMENTED", "Not implemented"))
+    ): ApiResult<ProductionOrderMaterialDto>
 
     suspend fun consumeMaterial(
         orderId: Long,
         materialId: Long,
         request: ConsumeProductionMaterialRequest
-    ): ApiResult<ProductionOrderMaterialDto> =
-        ApiResult.Error(ApiError("NOT_IMPLEMENTED", "Not implemented"))
+    ): ApiResult<ProductionOrderMaterialDto>
 
-    suspend fun listEngineeringChanges(orderId: Long): ApiResult<List<EngineeringChangeImpactDto>> =
-        ApiResult.Success(emptyList())
+    suspend fun listEngineeringChanges(orderId: Long): ApiResult<List<EngineeringChangeImpactDto>>
 
     suspend fun createEngineeringChange(
         orderId: Long,
         request: CreateEngineeringChangeRequest
-    ): ApiResult<EngineeringChangeImpactDto> =
-        ApiResult.Error(ApiError("NOT_IMPLEMENTED", "Not implemented"))
+    ): ApiResult<EngineeringChangeImpactDto>
 
     suspend fun decideEngineeringChange(
         changeId: Long,
         request: DecideEngineeringChangeRequest
-    ): ApiResult<EngineeringChangeImpactDto> =
-        ApiResult.Error(ApiError("NOT_IMPLEMENTED", "Not implemented"))
+    ): ApiResult<EngineeringChangeImpactDto>
 
     suspend fun listNonconformities(
         objectType: String? = null,
         objectId: Long? = null,
         status: NonconformityStatus? = null
-    ): ApiResult<List<NonconformityDto>> =
-        ApiResult.Success(emptyList())
+    ): ApiResult<List<NonconformityDto>>
 
-    suspend fun createNonconformity(request: CreateNonconformityRequest): ApiResult<NonconformityDto> =
-        ApiResult.Error(ApiError("NOT_IMPLEMENTED", "Not implemented"))
+    suspend fun createNonconformity(request: CreateNonconformityRequest): ApiResult<NonconformityDto>
 
     suspend fun transitionNonconformity(
         id: Long,
         request: TransitionNonconformityRequest
-    ): ApiResult<NonconformityDto> =
-        ApiResult.Error(ApiError("NOT_IMPLEMENTED", "Not implemented"))
+    ): ApiResult<NonconformityDto>
 }

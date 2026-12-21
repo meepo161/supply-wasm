@@ -5,9 +5,9 @@ import io.ktor.client.engine.js.Js
 import kotlinx.browser.window
 import kotlin.js.ExperimentalWasmJsInterop
 
-actual fun resolveApiPort(): Int = if (window.location.port == "8091") 8090 else 8080
-
-actual fun resolveApiHost(): String = apiHostForBrowserHostname(window.location.hostname)
+internal actual fun resolveApiEndpoint(): ApiEndpoint = with(window.location) {
+    browserApiEndpoint(protocol, hostname, port)
+}
 
 @OptIn(ExperimentalWasmJsInterop::class)
 actual fun createAuthHttpClient(): HttpClient = HttpClient(Js) {

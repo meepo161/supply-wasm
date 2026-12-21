@@ -56,18 +56,25 @@ class AdminViewModel(
         val state = _uiState.value
         _uiState.value = state.copy(isLoading = true, operationError = null)
         viewModelScope.launch {
-            when (val res = adminRepository.listAuditLogs(
-                entityType = state.auditEntityTypeFilter.ifBlank { null },
-                action = state.auditActionFilter.ifBlank { null },
-                limit = 150
-            )) {
-                is ApiResult.Success -> _uiState.value = _uiState.value.copy(
-                    auditLogs = res.data,
-                    isLoading = false
-                )
-                is ApiResult.Error -> _uiState.value = _uiState.value.copy(
+            try {
+                when (val res = adminRepository.listAuditLogs(
+                    entityType = state.auditEntityTypeFilter.ifBlank { null },
+                    action = state.auditActionFilter.ifBlank { null },
+                    limit = 150
+                )) {
+                    is ApiResult.Success -> _uiState.value = _uiState.value.copy(
+                        auditLogs = res.data,
+                        isLoading = false
+                    )
+                    is ApiResult.Error -> _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        operationError = res.error
+                    )
+                }
+            } catch (t: Throwable) {
+                _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    operationError = res.error
+                    operationError = ApiError("NETWORK_ERROR", t.message ?: "Не удалось загрузить журнал аудита")
                 )
             }
         }

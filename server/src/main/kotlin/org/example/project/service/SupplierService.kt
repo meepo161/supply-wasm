@@ -50,7 +50,7 @@ class SupplierService(
     private val dsl: DSLContext
 ) {
 
-    data class CommandResponse(val status: HttpStatusCode, val body: String)
+    data class CommandResponse(val status: HttpStatusCode, val body: String, val replayed: Boolean = false)
     data class OfferInvoiceFile(val fileName: String, val mimeType: String?, val content: ByteArray)
 
     private val json = Json { encodeDefaults = true }
@@ -1432,7 +1432,8 @@ class SupplierService(
                     }
                     return@TransactionalCallable CommandResponse(
                         HttpStatusCode.fromValue(existing.responseStatus),
-                        existing.responseBody
+                        existing.responseBody,
+                        replayed = true
                     )
                 }
                 val (entityId, dataJson) = work()
@@ -1448,7 +1449,7 @@ class SupplierService(
             if (e.sqlState() == "23505" && e.message?.contains("uq_supplier_idempotency") == true) {
                 val existing = supplierRepository.findIdempotency(currentUser.userId, operation, key)
                 if (existing != null && matches(existing.requestHash, existing.entityId)) {
-                    return CommandResponse(HttpStatusCode.fromValue(existing.responseStatus), existing.responseBody)
+                    return CommandResponse(HttpStatusCode.fromValue(existing.responseStatus), existing.responseBody, replayed = true)
                 }
                 throw ConflictException("Idempotency key was already used with a different request")
             }

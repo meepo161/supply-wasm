@@ -1,5 +1,6 @@
 package org.example.project.ui.conversations
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,9 +10,11 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -69,7 +72,6 @@ import androidx.compose.ui.draganddrop.DragAndDropEvent
 import androidx.compose.ui.draganddrop.DragAndDropTarget
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -87,6 +89,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.example.project.dto.AttachmentDto
 import org.example.project.dto.ChatMessageType
+import org.example.project.dto.ConversationKind
 import org.example.project.dto.ConversationListItemDto
 import org.example.project.dto.ConversationMemberDto
 import org.example.project.dto.ConversationMessageDto
@@ -139,6 +142,12 @@ fun ConversationPanel(
 ) {
     var searchOpen by rememberSaveable(conversationKey) { mutableStateOf(false) }
     var dragActive by remember(conversationKey) { mutableStateOf(false) }
+    val vmState = viewModel?.uiState?.collectAsState()?.value
+    val effectivePinned = if (pinnedMessages.isNotEmpty()) pinnedMessages else vmState?.selectedConversation?.pinnedMessages.orEmpty()
+    val currentKind = vmState?.selectedConversation?.kind
+        ?: ConversationKind.entries.firstOrNull { conversationKey.startsWith("${it.name}:") }
+    val supportsMessengerActions = (vmState?.selectedConversation?.id ?: 0L) > 0L
+    val isChannelConversation = currentKind == ConversationKind.CHANNEL
     val dropTarget = remember(viewModel, conversationKey, canWrite) {
         object : DragAndDropTarget {
             override fun onDrop(event: DragAndDropEvent): Boolean {
@@ -194,7 +203,11 @@ fun ConversationPanel(
                     Spacer(Modifier.width(8.dp))
                 }
                 if (viewModel != null) {
-                    TextButton(onClick = { searchOpen = !searchOpen }) {
+                    TextButton(onClick = {
+                        val next = !searchOpen
+                        searchOpen = next
+                        if (!next) viewModel.closeMessageSearch()
+                    }) {
                         Text(if (searchOpen) "Скрыть поиск" else "Поиск")
                     }
                 }
@@ -204,16 +217,19 @@ fun ConversationPanel(
             ConversationMessageSearch(messages, viewModel)
         }
         var requestedJumpId by remember(conversationKey) { mutableStateOf<Long?>(null) }
-        if (pinnedMessages.isNotEmpty()) {
+        if (effectivePinned.isNotEmpty()) {
             PinnedMessagesBanner(
-                pins = pinnedMessages,
-                canUnpin = canWrite,
+                pins = effectivePinned,
+                canUnpin = canWrite && supportsMessengerActions,
                 onJump = { requestedJumpId = it },
                 onUnpin = { viewModel?.unpinMessage(it) }
             )
         }
         messages.error?.let { ErrorMessageCard(it, Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
         messages.actionError?.let { ErrorMessageCard(it, Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
+        if (messages.actionError == null) {
+            vmState?.error?.let { ErrorMessageCard(it, Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
+        }
 
         if (messages.isLoading && messages.messages.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -265,9 +281,10 @@ fun ConversationPanel(
                     )
                 }.distinctUntilChanged().collect { (firstVisible, lastVisible, totalCount) ->
                     viewModel?.updateScrollPosition(firstVisible)
-                    val headerOffset = if (messages.hasMoreNewer) 1 else 0
-                    val lastVisibleMessageId = messages.messages.getOrNull(lastVisible - headerOffset)?.id
-                    viewModel?.updateVisibleRange(lastVisibleMessageId, lastVisible >= totalCount - 1)
+                    val lastMessageIndex = if (messages.messages.isEmpty()) -1 else lastVisible.coerceAtMost(messages.messages.lastIndex)
+                    val lastVisibleMessageId = messages.messages.getOrNull(lastMessageIndex)?.id
+                    val viewingLatest = totalCount > 0 && lastVisible >= messages.messages.lastIndex
+                    viewModel?.updateVisibleRange(lastVisibleMessageId, viewingLatest)
                 }
             }
             val scrollScope = rememberCoroutineScope()
@@ -285,12 +302,16 @@ fun ConversationPanel(
                     info.totalItemsCount > 0 && lastVisible < info.totalItemsCount - 2
                 }
             }
+            LaunchedEffect(isAwayFromBottom, pendingNewCount) {
+                if (!isAwayFromBottom && pendingNewCount > 0) {
+                    pendingNewCount = 0
+                }
+            }
             val jumpToMessage: (Long) -> Unit = { targetId ->
                 val targetIdx = messages.messages.indexOfFirst { it.id == targetId }
                 if (targetIdx >= 0) {
-                    val headerOffset = if (messages.hasMoreNewer) 1 else 0
                     scrollScope.launch {
-                        listState.animateScrollToItem(targetIdx + headerOffset)
+                        listState.animateScrollToItem(targetIdx)
                         localHighlightId = targetId
                     }
                 } else {
@@ -309,15 +330,6 @@ fun ConversationPanel(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 12.dp, bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    if (messages.hasMoreNewer) {
-                        item(key = "load-more") {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                TextButton(onClick = onLoadMore, enabled = !messages.isLoadingMore) {
-                                    Text(if (messages.isLoadingMore) "Загрузка…" else "Загрузить ещё сообщения")
-                                }
-                            }
-                        }
-                    }
                     items(messages.messages, key = { it.id }) { message ->
                         val index = messages.messages.indexOfFirst { it.id == message.id }
                         val previous = messages.messages.getOrNull(index - 1)
@@ -349,40 +361,60 @@ fun ConversationPanel(
                                 onOpenTask = onOpenTask,
                                 onJumpToMessage = jumpToMessage,
                                 onCreateTaskFromMessage = onCreateTaskFromMessage,
+                                supportsMessengerActions = supportsMessengerActions,
+                                isChannelConversation = isChannelConversation,
+                                sourceKind = currentKind,
                                 viewModel = viewModel,
                                 forwardTargets = forwardTargets
                             )
                         }
                     }
+                    if (messages.hasMoreNewer) {
+                        item(key = "load-more") {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                TextButton(onClick = onLoadMore, enabled = !messages.isLoadingMore) {
+                                    Text(if (messages.isLoadingMore) "Загрузка…" else "Загрузить следующие сообщения")
+                                }
+                            }
+                        }
+                    }
                     if (messages.messages.isEmpty()) {
-                        item(key = "empty") { Text("Сообщений пока нет. Напишите первым.", Modifier.padding(8.dp)) }
+                        item(key = "empty") {
+                            Text(
+                                text = if (canWrite) "Сообщений пока нет. Напишите первым" else "Сообщений пока нет",
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
                     }
                 }
                 if (pendingNewCount > 0 || isAwayFromBottom) {
                     Surface(
                         onClick = {
                             if (messages.messages.isNotEmpty()) {
-                                val headerOffset = if (messages.hasMoreNewer) 1 else 0
-                                scrollScope.launch { listState.animateScrollToItem(messages.messages.lastIndex + headerOffset) }
+                                scrollScope.launch { listState.animateScrollToItem(messages.messages.lastIndex) }
                             }
                             pendingNewCount = 0
                         },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(end = 16.dp, bottom = 14.dp)
-                            .shadow(6.dp, CircleShape),
-                        shape = CircleShape,
+                            .defaultMinSize(minWidth = 40.dp, minHeight = 40.dp)
+                            .semantics { contentDescription = "К новым сообщениям" },
+                        shape = RoundedCornerShape(20.dp),
                         color = if (pendingNewCount > 0) Brand.Blue else MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = if (pendingNewCount > 0) Color.White else MaterialTheme.colorScheme.onSurface
+                        contentColor = if (pendingNewCount > 0) Color.White else MaterialTheme.colorScheme.onSurface,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = if (pendingNewCount > 0) 12.dp else 11.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("↓", style = MaterialTheme.typography.titleMedium)
+                            androidx.compose.material3.Text("↓", style = MaterialTheme.typography.titleMedium)
                             if (pendingNewCount > 0) {
-                                Text(
+                                androidx.compose.material3.Text(
                                     text = "$pendingNewCount",
                                     style = MaterialTheme.typography.labelMedium
                                 )
@@ -395,7 +427,7 @@ fun ConversationPanel(
 
         if (typingUsers.isNotEmpty()) {
             Text(
-                text = typingUsers.joinToString(", ") + " печатает…",
+                text = typingUsers.joinToString(", ") + if (typingUsers.size == 1) " печатает…" else " печатают…",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 12.dp)
@@ -404,7 +436,7 @@ fun ConversationPanel(
 
         messages.sendError?.let {
             ErrorMessageCard(it, Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-            if (canWrite) TextButton(onClick = onSend, enabled = !messages.isSending) { Text("Повторить отправку") }
+            if (canWrite) TextButton(onClick = onSend, enabled = !messages.isSending) { Text("Повторить") }
         }
         messages.downloadError?.let { ErrorMessageCard(it, Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
         messages.attachmentPickerError?.let {
@@ -412,12 +444,37 @@ fun ConversationPanel(
         }
 
         if (!canWrite) {
-            Surface(Modifier.fillMaxWidth().padding(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
                 Text(readOnlyHint, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            ConversationComposer(messages, participants, onDraftChange, onSend, onPickFile, viewModel, onClearFile)
+            ConversationComposer(
+                state = messages,
+                participants = participants,
+                onDraftChange = onDraftChange,
+                onSend = onSend,
+                onPickFile = onPickFile,
+                viewModel = viewModel,
+                onClearFile = onClearFile,
+                supportsMessengerActions = supportsMessengerActions
+            )
         }
+    }
+
+    if (viewModel != null && vmState?.activeThreadRoot != null) {
+        ThreadDrawerDialog(
+            rootMessage = vmState.activeThreadRoot,
+            threadMessages = vmState.threadMessages,
+            isLoading = vmState.threadLoading,
+            canReply = supportsMessengerActions && (canWrite || vmState.selectedConversation?.kind == ConversationKind.CHANNEL),
+            error = vmState.threadError,
+            onSendReply = { text, onSuccess -> viewModel.sendThreadReply(text, onSuccess) },
+            onDismiss = viewModel::closeThread
+        )
     }
 }
 
@@ -432,9 +489,10 @@ private fun ConversationMessageSearch(state: ConversationMessagesUiState, viewMo
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             listOf(
                 "ALL" to "Все",
@@ -446,24 +504,30 @@ private fun ConversationMessageSearch(state: ConversationMessagesUiState, viewMo
                 androidx.compose.material3.FilterChip(
                     selected = mediaFilter == key,
                     onClick = { mediaFilter = key },
-                    label = { Text(label) }
+                    label = { androidx.compose.material3.Text(label) }
                 )
             }
         }
         state.searchError?.let { ErrorMessageCard(it) }
         if (state.searchLoading) Text("Поиск…")
+        val queryTrimmed = state.searchQuery.trim()
+        val matchesQuery: (ConversationMessageDto) -> Boolean = { msg ->
+            queryTrimmed.isEmpty() ||
+                msg.content.contains(queryTrimmed, ignoreCase = true) ||
+                (msg.author?.fullName?.contains(queryTrimmed, ignoreCase = true) == true)
+        }
         val filteredResults = when (mediaFilter) {
-            "FILES" -> state.messages.filter { it.attachments.isNotEmpty() }
-            "IMAGES" -> state.messages.filter { m -> m.attachments.any { isPreviewableImage(it.mimeType, it.sizeBytes) } }
-            "LINKS" -> state.messages.filter { it.content.contains("http://") || it.content.contains("https://") }
-            "POLLS" -> state.messages.filter { it.poll != null }
+            "FILES" -> state.messages.filter { it.attachments.isNotEmpty() && matchesQuery(it) }
+            "IMAGES" -> state.messages.filter { m -> m.attachments.any { isPreviewableImage(it.mimeType, it.sizeBytes) } && matchesQuery(m) }
+            "LINKS" -> state.messages.filter { (it.content.contains("http://") || it.content.contains("https://")) && matchesQuery(it) }
+            "POLLS" -> state.messages.filter { it.poll != null && matchesQuery(it) }
             else -> state.searchResults
         }
         if ((state.searchQuery.isNotBlank() || mediaFilter != "ALL") && !state.searchLoading) {
             if (filteredResults.isEmpty()) Text("Ничего не найдено.")
             Column(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
                 filteredResults.forEach { result ->
-                    Text(
+                    androidx.compose.material3.Text(
                         "${result.author?.fullName ?: "Неизвестный автор"} · ${chatSnippet(result.content, 100)}",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -485,17 +549,23 @@ private fun ConversationComposer(
     onSend: () -> Unit,
     onPickFile: () -> Unit,
     viewModel: ConversationViewModel?,
-    onClearFile: () -> Unit
+    onClearFile: () -> Unit,
+    supportsMessengerActions: Boolean = false
 ) {
     val editingMessage = state.messages.find { it.id == state.editingMessageId }
     val reply = state.messages.find { it.id == state.replyToMessageId }
     if (editingMessage != null) {
-        Surface(Modifier.fillMaxWidth().padding(8.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(8.dp),
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.tertiaryContainer
+        ) {
             Column(Modifier.fillMaxWidth().padding(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "Редактирование сообщения",
                         style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
                         modifier = Modifier.weight(1f)
                     )
                     TextButton(onClick = { viewModel?.cancelEditingMessage() }) { Text("Отмена") }
@@ -503,17 +573,22 @@ private fun ConversationComposer(
                 Text(
                     text = "Исходный текст:",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
                 )
                 Text(
                     text = editingMessage.content,
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 96.dp).verticalScroll(rememberScrollState())
                 )
             }
         }
     } else if (reply != null) {
-        Surface(Modifier.fillMaxWidth().padding(8.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(8.dp),
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "Ответ: ${reply.author?.fullName ?: "Неизвестный автор"} · ${chatSnippet(reply.content)}",
@@ -532,8 +607,9 @@ private fun ConversationComposer(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             shape = RoundedCornerShape(10.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 4.dp,
-            shadowElevation = 4.dp
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 suggestions.forEach { user ->
@@ -546,7 +622,7 @@ private fun ConversationComposer(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Avatar(name = user.fullName, size = 24.dp)
-                        Text(user.fullName, style = MaterialTheme.typography.bodyMedium)
+                        androidx.compose.material3.Text(user.fullName, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -563,17 +639,24 @@ private fun ConversationComposer(
         (state.draft.isNotBlank() || state.pendingFiles.isNotEmpty()) && !state.isSending
     }
     val prefs by org.example.project.ui.main.UserPreferencesStore.state.collectAsState()
-    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
         OutlinedTextField(
             value = state.draft,
             onValueChange = onDraftChange,
-            label = {
-                Text(
-                    when {
-                        editingMessage != null -> "Изменить сообщение (${if (prefs.sendMessageOnEnter) "Enter" else "Ctrl+Enter"}: сохранить)"
-                        prefs.sendMessageOnEnter -> "Сообщение (Enter — отправить, Shift+Enter — новая строка)"
-                        else -> "Сообщение (Ctrl+Enter — отправить)"
-                    }
+            label = { androidx.compose.material3.Text("Сообщение") },
+            placeholder = {
+                androidx.compose.material3.Text(
+                    text = when {
+                        editingMessage != null -> "Изменить сообщение (${if (prefs.sendMessageOnEnter) "Enter" else "Ctrl+Enter"} — сохранить)"
+                        prefs.sendMessageOnEnter -> "Enter — отправить, Shift+Enter — новая строка"
+                        else -> "Ctrl+Enter — отправить"
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             },
             minLines = 1,
@@ -608,18 +691,22 @@ private fun ConversationComposer(
             ErpIcon(
                 glyph = ErpIconGlyph.Attachment,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
         var pollDialogOpen by remember { mutableStateOf(false) }
         var scheduleDialogOpen by remember { mutableStateOf(false) }
-        if (viewModel != null && editingMessage == null) {
+        if (viewModel != null && supportsMessengerActions && editingMessage == null) {
             IconButton(
                 onClick = { pollDialogOpen = true },
                 enabled = !state.isSending,
-                modifier = Modifier.size(36.dp).semantics { contentDescription = "Создать опрос" }
+                modifier = Modifier.size(40.dp).semantics { contentDescription = "Создать опрос" }
             ) {
-                Text("📊", style = MaterialTheme.typography.titleMedium)
+                ErpIcon(
+                    glyph = ErpIconGlyph.Grid,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
             }
             IconButton(
                 onClick = {
@@ -627,7 +714,7 @@ private fun ConversationComposer(
                     scheduleDialogOpen = true
                 },
                 enabled = !state.isSending,
-                modifier = Modifier.size(36.dp).semantics { contentDescription = "Отложенное или тихое сообщение" }
+                modifier = Modifier.size(40.dp).semantics { contentDescription = "Отложенное или тихое сообщение" }
             ) {
                 ErpIcon(
                     glyph = ErpIconGlyph.Clock,
@@ -636,13 +723,13 @@ private fun ConversationComposer(
                 )
             }
         }
-        if (pollDialogOpen && viewModel != null) {
+        if (pollDialogOpen && viewModel != null && supportsMessengerActions) {
             CreatePollDialog(
                 onDismiss = { pollDialogOpen = false },
                 onCreate = viewModel::createPoll
             )
         }
-        if (scheduleDialogOpen && viewModel != null) {
+        if (scheduleDialogOpen && viewModel != null && supportsMessengerActions) {
             val convUiState by viewModel.uiState.collectAsState()
             ScheduleMessageDialog(
                 initialContent = state.draft,
@@ -677,6 +764,9 @@ private fun ConversationMessageItem(
     onOpenTask: (Long) -> Unit = {},
     onJumpToMessage: (Long) -> Unit = {},
     onCreateTaskFromMessage: ((String) -> Unit)? = null,
+    supportsMessengerActions: Boolean = false,
+    isChannelConversation: Boolean = false,
+    sourceKind: ConversationKind? = null,
     viewModel: ConversationViewModel?,
     forwardTargets: List<ConversationListItemDto>
 ) {
@@ -712,12 +802,15 @@ private fun ConversationMessageItem(
         own -> Color.White
         else -> MaterialTheme.colorScheme.onSurface
     }
+    val isReadByOthers = message.readByCount > 0 ||
+        messages.readCursors.any { (userId, cursor) -> userId != currentUserId && cursor >= message.id }
     val status = buildString {
         append(message.createdAt.substringAfter('T').take(5))
         if (message.isSilent) append(" · 🔇 тихо")
         if (message.editedAt != null) append(" · изменено")
+        if (copiedNotice) append(" · текст скопирован")
         if (own && message.revokedAt == null) {
-            append(if (message.readByCount > 0) " · Прочитано" else " · Доставлено")
+            append(if (isReadByOthers) " · прочитано" else " · доставлено")
         }
     }
 
@@ -737,7 +830,9 @@ private fun ConversationMessageItem(
             Spacer(Modifier.width(8.dp))
         }
         Column(
-            modifier = Modifier.widthIn(max = 560.dp),
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .widthIn(max = 592.dp),
             horizontalAlignment = if (own) Alignment.End else Alignment.Start
         ) {
             if (!own && !grouped) {
@@ -748,175 +843,255 @@ private fun ConversationMessageItem(
                     modifier = Modifier.padding(start = 4.dp, bottom = 3.dp)
                 )
             }
-            if ((hovered || actionsOpen || copiedNotice) && message.revokedAt == null) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    tonalElevation = 3.dp,
-                    shadowElevation = 3.dp,
-                    modifier = Modifier.padding(bottom = 3.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        if (canWrite) {
-                            listOf("👍", "❤️", "👀").forEach { emoji ->
-                                Text(
-                                    text = emoji,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable { viewModel?.toggleReaction(message.id, emoji) }
-                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val canOpenThread = supportsMessengerActions && (canWrite || isChannelConversation)
+                val actionsMenuButton: @Composable () -> Unit = {
+                    if (message.revokedAt == null && (canWrite || canOpenThread || message.content.isNotBlank())) {
+                        Box {
+                            IconButton(
+                                onClick = { actionsOpen = !actionsOpen },
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .semantics { contentDescription = "Действия с сообщением" }
+                            ) {
+                                ErpIcon(
+                                    glyph = ErpIconGlyph.MoreHoriz,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                        alpha = if (hovered || actionsOpen) 0.95f else 0.38f
+                                    ),
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
-                            Text(
-                                text = "Ответить",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { viewModel?.setReplyToMessageId(message.id) }
-                                    .padding(horizontal = 6.dp, vertical = 3.dp)
-                            )
-                        }
-                        if (message.content.isNotBlank()) {
-                            Text(
-                                text = if (copiedNotice) "Скопировано ✓" else "Копировать",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (copiedNotice) Brand.Teal else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable {
-                                        clipboardManager.setText(AnnotatedString(message.content))
-                                        copiedNotice = true
+                            DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }) {
+                                if (canWrite) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CHAT_REACTION_EMOJIS.forEach { emoji ->
+                                            androidx.compose.material3.Text(
+                                                text = emoji,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable {
+                                                        actionsOpen = false
+                                                        viewModel?.toggleReaction(message.id, emoji)
+                                                    }
+                                                    .padding(horizontal = 5.dp, vertical = 3.dp)
+                                            )
+                                        }
                                     }
-                                    .padding(horizontal = 6.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .widthIn(max = 560.dp)
-                    .shadow(if (own) 6.dp else 1.dp, bubbleShape, clip = false)
-                    .clip(bubbleShape)
-                    .background(bubbleBrush, bubbleShape)
-                    .then(
-                        if (own || highlighted) Modifier
-                        else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, bubbleShape)
-                    )
-            ) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    message.source?.let { source ->
-                        Text(
-                            text = "Переслано от ${source.author?.fullName ?: "Неизвестный автор"}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = contentColor.copy(alpha = 0.65f),
-                            modifier = Modifier.padding(bottom = 4.dp)
-                        )
-                    }
-                    message.replyTo?.let { reply ->
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 6.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { onJumpToMessage(reply.id) },
-                            shape = RoundedCornerShape(6.dp),
-                            color = contentColor.copy(alpha = 0.08f)
-                        ) {
-                            Text(
-                                text = "↩ ${reply.author?.fullName ?: "Неизвестный автор"}: ${reply.contentPreview}",
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                color = contentColor,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    if (message.revokedAt != null) {
-                        Text(
-                            text = "Сообщение удалено",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = contentColor.copy(alpha = 0.65f)
-                        )
-                    } else {
-                        val taskLink = parseTaskMessageLink(message.content)
-                        val poll = message.poll
-                        if (poll != null) {
-                            PollMessageCard(
-                                poll = poll,
-                                contentColor = contentColor,
-                                onVote = { optionIds -> viewModel?.votePoll(poll.id, optionIds) }
-                            )
-                        } else if (taskLink != null) {
-                            SharedTaskMessageCard(
-                                link = taskLink,
-                                onClick = { onOpenTask(taskLink.taskId) },
-                                contentColor = contentColor
-                            )
-                        } else {
-                            Text(
-                                text = formattedChatText(message.content, messages.searchQuery),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = contentColor
-                            )
-                        }
-                        message.attachments.forEach { attachment ->
-                            if (isPreviewableImage(attachment.mimeType, attachment.sizeBytes)) {
-                                LaunchedEffect(attachment.id) { viewModel?.loadImagePreview(attachment) }
-                                messages.imagePreviews[attachment.id]?.let {
-                                    DecodedImagePreview(
-                                        bytes = it,
-                                        fileName = attachment.fileName,
-                                        onDownload = { onDownloadAttachment(attachment) }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    DropdownMenuItem(
+                                        text = { androidx.compose.material3.Text("Ответить") },
+                                        onClick = {
+                                            actionsOpen = false
+                                            viewModel?.setReplyToMessageId(message.id)
+                                        }
+                                    )
+                                    if (supportsMessengerActions) {
+                                        DropdownMenuItem(
+                                            text = { androidx.compose.material3.Text(if (message.isPinned) "Открепить" else "Закрепить") },
+                                            onClick = {
+                                                actionsOpen = false
+                                                if (message.isPinned) viewModel?.unpinMessage(message.id)
+                                                else viewModel?.pinMessage(message.id)
+                                            }
+                                        )
+                                    }
+                                }
+                                if (onCreateTaskFromMessage != null && message.content.isNotBlank()) {
+                                    DropdownMenuItem(
+                                        text = { androidx.compose.material3.Text("Создать задачу") },
+                                        onClick = {
+                                            actionsOpen = false
+                                            onCreateTaskFromMessage(message.content)
+                                        }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { androidx.compose.material3.Text("Переслать") },
+                                    onClick = {
+                                        actionsOpen = false
+                                        forwarding = true
+                                    }
+                                )
+                                if (canOpenThread) {
+                                    DropdownMenuItem(
+                                        text = { androidx.compose.material3.Text("Обсудить в ветке") },
+                                        onClick = {
+                                            actionsOpen = false
+                                            viewModel?.openThread(message)
+                                        }
+                                    )
+                                }
+                                if (message.content.isNotBlank()) {
+                                    DropdownMenuItem(
+                                        text = { androidx.compose.material3.Text("Копировать текст") },
+                                        onClick = {
+                                            clipboardManager.setText(AnnotatedString(message.content))
+                                            copiedNotice = true
+                                            actionsOpen = false
+                                        }
+                                    )
+                                }
+                                if (canEditChatMessage(own, canWrite, message.revokedAt != null)) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    if (message.poll == null) {
+                                        DropdownMenuItem(
+                                            text = { androidx.compose.material3.Text("Изменить") },
+                                            onClick = {
+                                                actionsOpen = false
+                                                viewModel?.startEditingMessage(message)
+                                            }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { androidx.compose.material3.Text("Удалить", color = MaterialTheme.colorScheme.error) },
+                                        onClick = {
+                                            actionsOpen = false
+                                            revoking = true
+                                        }
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+                if (own) {
+                    actionsMenuButton()
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .widthIn(max = 560.dp)
+                        .clip(bubbleShape)
+                        .background(bubbleBrush, bubbleShape)
+                        .then(
+                            if (own || highlighted) Modifier
+                            else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, bubbleShape)
+                        )
+                ) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        message.source?.let { source ->
+                            Text(
+                                text = "Переслано от: ${source.author?.fullName ?: "неизвестного автора"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = contentColor.copy(alpha = 0.65f),
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
+                        }
+                        message.replyTo?.let { reply ->
                             Surface(
-                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                color = contentColor.copy(alpha = if (own && !highlighted) 0.14f else 0.06f)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 6.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { onJumpToMessage(reply.id) },
+                                shape = RoundedCornerShape(6.dp),
+                                color = contentColor.copy(alpha = 0.08f)
                             ) {
-                                AttachmentRow(
-                                    attachment = attachment,
-                                    isDownloading = messages.downloadingAttachmentId == attachment.id,
-                                    onDownload = { onDownloadAttachment(attachment) },
-                                    contentColor = contentColor,
-                                    actionColor = if (own && !highlighted) Color.White else MaterialTheme.colorScheme.primary
+                                androidx.compose.material3.Text(
+                                    text = "↩ ${reply.author?.fullName ?: "Неизвестный автор"}: ${reply.contentPreview}",
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    color = contentColor,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
-                    }
-                    ChatReactionRow(
-                        reactions = message.reactions,
-                        canWrite = canWrite && message.revokedAt == null,
-                        pickerOpen = reactionPicker,
-                        onPickerToggle = { reactionPicker = !reactionPicker },
-                        onToggle = {
-                            viewModel?.toggleReaction(message.id, it)
-                            reactionPicker = false
-                        },
-                        actionColor = if (own && !highlighted) Color.White else MaterialTheme.colorScheme.primary,
-                        showAddButton = false
-                    )
-                    if (message.threadReplyCount > 0 && message.revokedAt == null) {
-                        Text(
-                            text = "💬 Ответов в ветке: ${message.threadReplyCount}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (own && !highlighted) Color.White else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .padding(top = 4.dp, bottom = 2.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { viewModel?.openThread(message) }
-                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        if (message.revokedAt != null) {
+                            Text(
+                                text = "Сообщение удалено",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = contentColor.copy(alpha = 0.65f)
+                            )
+                        } else {
+                            val taskLink = parseTaskMessageLink(message.content)
+                            val poll = message.poll
+                            if (poll != null) {
+                                PollMessageCard(
+                                    poll = poll,
+                                    contentColor = contentColor,
+                                    onVote = { optionIds -> viewModel?.votePoll(poll.id, optionIds) }
+                                )
+                            } else if (taskLink != null) {
+                                SharedTaskMessageCard(
+                                    link = taskLink,
+                                    onClick = { onOpenTask(taskLink.taskId) },
+                                    contentColor = contentColor
+                                )
+                            } else {
+                                val ownBubble = own && !highlighted
+                                Text(
+                                    text = formattedChatText(
+                                        content = message.content,
+                                        highlight = messages.searchQuery,
+                                        codeBackground = if (ownBubble) Color.White.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant,
+                                        codeColor = if (ownBubble) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        highlightBackground = if (ownBubble) Color(0xFFFDE047) else MaterialTheme.colorScheme.tertiaryContainer,
+                                        highlightColor = if (ownBubble) Color.Black else MaterialTheme.colorScheme.onTertiaryContainer
+                                    ),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = contentColor
+                                )
+                            }
+                            message.attachments.forEach { attachment ->
+                                if (isPreviewableImage(attachment.mimeType, attachment.sizeBytes)) {
+                                    LaunchedEffect(attachment.id) { viewModel?.loadImagePreview(attachment) }
+                                    messages.imagePreviews[attachment.id]?.let {
+                                        DecodedImagePreview(
+                                            bytes = it,
+                                            fileName = attachment.fileName,
+                                            onDownload = { onDownloadAttachment(attachment) }
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = contentColor.copy(alpha = if (own && !highlighted) 0.14f else 0.06f)
+                                ) {
+                                    AttachmentRow(
+                                        attachment = attachment,
+                                        isDownloading = messages.downloadingAttachmentId == attachment.id,
+                                        onDownload = { onDownloadAttachment(attachment) },
+                                        contentColor = contentColor,
+                                        actionColor = if (own && !highlighted) Color.White else MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                        ChatReactionRow(
+                            reactions = message.reactions,
+                            canWrite = canWrite && message.revokedAt == null,
+                            pickerOpen = reactionPicker,
+                            onPickerToggle = { reactionPicker = !reactionPicker },
+                            onToggle = {
+                                viewModel?.toggleReaction(message.id, it)
+                                reactionPicker = false
+                            },
+                            actionColor = if (own && !highlighted) Color.White else MaterialTheme.colorScheme.primary,
+                            showAddButton = false
                         )
-                    }
+                        if (message.threadReplyCount > 0 && message.revokedAt == null) {
+                            androidx.compose.material3.Text(
+                                text = "💬 ${ruPlural(message.threadReplyCount, "ответ", "ответа", "ответов")}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (own && !highlighted) Color.White else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .padding(top = 4.dp, bottom = 2.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { viewModel?.openThread(message) }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                        }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val statusContent: @Composable () -> Unit = {
                             Text(
@@ -933,7 +1108,7 @@ private fun ConversationMessageItem(
                                 tooltip = {
                                     PlainTooltip {
                                         Column {
-                                            Text("Прочитали", style = MaterialTheme.typography.labelSmall)
+                                            Text("Прочитали (${message.readBy.size}):", style = MaterialTheme.typography.labelSmall)
                                             message.readBy.forEach { reader ->
                                                 Text(reader.fullName, maxLines = 1)
                                             }
@@ -945,85 +1120,11 @@ private fun ConversationMessageItem(
                                 statusContent()
                             }
                         }
-                        Spacer(Modifier.width(12.dp))
-                        if (canWrite && message.revokedAt == null) {
-                            Box {
-                                IconButton(
-                                    onClick = { actionsOpen = !actionsOpen },
-                                    modifier = Modifier.size(28.dp).semantics { contentDescription = "Действия с сообщением" }
-                                ) {
-                                    ErpIcon(
-                                        glyph = ErpIconGlyph.MoreHoriz,
-                                        tint = contentColor.copy(alpha = 0.72f),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text("Добавить реакцию") },
-                                        onClick = {
-                                            actionsOpen = false
-                                            reactionPicker = true
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Ответить") },
-                                        onClick = {
-                                            actionsOpen = false
-                                            viewModel?.setReplyToMessageId(message.id)
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Обсудить в ветке") },
-                                        onClick = {
-                                            actionsOpen = false
-                                            viewModel?.openThread(message)
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(if (message.isPinned) "Открепить" else "Закрепить") },
-                                        onClick = {
-                                            actionsOpen = false
-                                            if (message.isPinned) viewModel?.unpinMessage(message.id)
-                                            else viewModel?.pinMessage(message.id)
-                                        }
-                                    )
-                                    if (onCreateTaskFromMessage != null && message.content.isNotBlank()) {
-                                        DropdownMenuItem(
-                                            text = { Text("Создать задачу") },
-                                            onClick = {
-                                                actionsOpen = false
-                                                onCreateTaskFromMessage(message.content)
-                                            }
-                                        )
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text("Переслать") },
-                                        onClick = {
-                                            actionsOpen = false
-                                            forwarding = true
-                                        }
-                                    )
-                                    if (canEditChatMessage(own, canWrite, message.revokedAt != null)) {
-                                        DropdownMenuItem(
-                                            text = { Text("Изменить") },
-                                            onClick = {
-                                                actionsOpen = false
-                                                viewModel?.startEditingMessage(message)
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Удалить", color = MaterialTheme.colorScheme.error) },
-                                            onClick = {
-                                                actionsOpen = false
-                                                revoking = true
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
+                }
+            }
+                if (!own) {
+                    actionsMenuButton()
                 }
             }
         }
@@ -1044,147 +1145,293 @@ private fun ConversationMessageItem(
 
             onDismiss = { revoking = false }
         ) {
-            Text("Текст будет скрыт, а системный след сохранится.")
+            Text("Сообщение будет удалено для всех участников, а на его месте останется отметка об удалении.")
         }
     }
     if (forwarding) {
-        ForwardConversationDialog(message, forwardTargets, currentUserId, onDismiss = { forwarding = false }) { target ->
-            viewModel?.forwardMessage(message, target)
-            forwarding = false
+        val vmState = viewModel?.uiState?.collectAsState()?.value
+        LaunchedEffect(viewModel) {
+            if (viewModel != null && vmState?.userOptions.isNullOrEmpty()) {
+                viewModel.loadUserOptions()
+            }
         }
+        ForwardConversationDialog(
+            message = message,
+            targets = forwardTargets,
+            userOptions = vmState?.userOptions.orEmpty(),
+            currentUserId = currentUserId,
+            sourceKind = sourceKind,
+            onDismiss = { forwarding = false },
+            onForwardChat = { target, onResult ->
+                viewModel?.forwardMessage(message, target, onResult) ?: onResult(false, null)
+            },
+            onForwardUser = { peerId, onResult ->
+                viewModel?.forwardToUser(message, peerId, onResult) ?: onResult(false, null)
+            },
+            onForwardSaved = { onResult ->
+                viewModel?.forwardToSavedMessages(message, onResult) ?: onResult(false, null)
+            }
+        )
     }
+}
+
+private sealed interface ForwardSelection {
+    data class Chat(val target: ConversationListItemDto) : ForwardSelection
+    data class User(val user: UserOptionDto) : ForwardSelection
+    data object SavedMessages : ForwardSelection
 }
 
 @Composable
 private fun ForwardConversationDialog(
     message: ConversationMessageDto,
     targets: List<ConversationListItemDto>,
+    userOptions: List<UserOptionDto>,
     currentUserId: Long,
+    sourceKind: ConversationKind? = null,
     onDismiss: () -> Unit,
-    onForward: (ConversationListItemDto) -> Unit
+    onForwardChat: (ConversationListItemDto, (Boolean, org.example.project.dto.ApiError?) -> Unit) -> Unit,
+    onForwardUser: (Long, (Boolean, org.example.project.dto.ApiError?) -> Unit) -> Unit,
+    onForwardSaved: ((Boolean, org.example.project.dto.ApiError?) -> Unit) -> Unit
 ) {
     var query by remember(message.id) { mutableStateOf("") }
     var selectedKey by remember(message.id) { mutableStateOf<String?>(null) }
-    val targetRows = targets.filter { it.canWrite }.map { target ->
-        target to target.toConversationDto().displayTitle(currentUserId)
+    var sending by remember(message.id) { mutableStateOf(false) }
+    var error by remember(message.id) { mutableStateOf<org.example.project.dto.ApiError?>(null) }
+    val canForwardToDirectOrSaved = sourceKind != ConversationKind.TASK
+    val trimmedQuery = query.trim()
+
+    val targetRows = targets
+        .filter { target ->
+            target.canWrite && (sourceKind == null || (target.kind == ConversationKind.TASK) == (sourceKind == ConversationKind.TASK))
+        }
+        .map { target ->
+            target to target.toConversationDto().displayTitle(currentUserId)
+        }
+    val hasSavedChat = targetRows.any { (target, _) -> target.isSavedMessages }
+    val showSavedQuickOption = canForwardToDirectOrSaved && !hasSavedChat &&
+        (trimmedQuery.isEmpty() || "избранное".contains(trimmedQuery, ignoreCase = true) || "заметки".contains(trimmedQuery, ignoreCase = true))
+
+    val existingDirectPeerIds = targets
+        .filter { it.kind == ConversationKind.DIRECT && !it.isSavedMessages }
+        .flatMap { it.members.map(ConversationMemberDto::userId) }
+        .filter { it != currentUserId }
+        .toSet()
+
+    val filteredChats = targetRows.filter { (target, title) ->
+        trimmedQuery.isEmpty() || title.contains(trimmedQuery, ignoreCase = true) ||
+            target.kind.localizedSingularName().contains(trimmedQuery, ignoreCase = true)
     }
-    val filteredRows = targetRows.filter { (target, title) ->
-        query.isBlank() || title.contains(query.trim(), ignoreCase = true) ||
-            target.kind.localizedName().contains(query.trim(), ignoreCase = true)
+    val filteredUsers = if (canForwardToDirectOrSaved) {
+        filterEmployeeOptions(
+            userOptions.filter { it.id != currentUserId && it.id !in existingDirectPeerIds },
+            trimmedQuery
+        )
+    } else {
+        emptyList()
     }
-    val selectedTarget = targetRows.firstOrNull { (target, _) ->
-        "${target.kind}:${target.id}" == selectedKey
-    }?.first
+
+    val selectedOption: ForwardSelection? = when {
+        selectedKey == "SAVED" -> ForwardSelection.SavedMessages
+        selectedKey?.startsWith("USER:") == true -> {
+            val uid = selectedKey?.removePrefix("USER:")?.toLongOrNull()
+            filteredUsers.firstOrNull { it.id == uid }?.let(ForwardSelection::User)
+        }
+        else -> targetRows.firstOrNull { (target, _) ->
+            "${target.kind}:${target.id}" == selectedKey
+        }?.first?.let(ForwardSelection::Chat)
+    }
 
     org.example.project.ui.theme.ErpDialog(
-        title = "Кому переслать?",
+        title = "Переслать сообщение",
         glyph = ErpIconGlyph.Send,
         gradient = org.example.project.ui.theme.Gradients.Primary,
         width = 580.dp,
-        confirmText = "Переслать",
-        onConfirm = { selectedTarget?.let(onForward) },
-        confirmEnabled = selectedTarget != null,
-        onDismiss = onDismiss
+        confirmText = if (sending) "Отправка…" else "Переслать",
+        onConfirm = {
+            val option = selectedOption ?: return@ErpDialog
+            sending = true
+            error = null
+            val handleResult: (Boolean, org.example.project.dto.ApiError?) -> Unit = { ok, err ->
+                sending = false
+                if (ok) onDismiss() else error = err
+            }
+            when (option) {
+                is ForwardSelection.Chat -> onForwardChat(option.target, handleResult)
+                is ForwardSelection.User -> onForwardUser(option.user.id, handleResult)
+                ForwardSelection.SavedMessages -> onForwardSaved(handleResult)
+            }
+        },
+        confirmEnabled = selectedOption != null && !sending,
+        onDismiss = { if (!sending) onDismiss() }
     ) {
         Surface(
-
             shape = RoundedCornerShape(8.dp),
-
             color = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                        Text(
-                            text = "Пересылаемое сообщение",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = chatSnippet(message.content, 140).ifBlank {
-                                if (message.attachments.isNotEmpty()) "Вложение" else "Сообщение"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 4.dp)
+            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                Text(
+                    text = "Пересылаемое сообщение",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = chatSnippet(message.content, 140).ifBlank {
+                        if (message.attachments.isNotEmpty()) "Вложение" else "Сообщение"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+        }
+        error?.let { ErrorMessageCard(it, Modifier.padding(top = 8.dp)) }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Поиск чата или сотрудника") },
+            singleLine = true,
+            leadingIcon = {
+                ErpIcon(ErpIconGlyph.Search, modifier = Modifier.size(18.dp))
+            },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { query = "" }, modifier = Modifier.size(36.dp)) {
+                        ErpIcon(ErpIconGlyph.Close, modifier = Modifier.size(16.dp))
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+        )
+        if (!showSavedQuickOption && filteredChats.isEmpty() && filteredUsers.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (targetRows.isEmpty() && userOptions.isEmpty()) {
+                        "Нет доступных чатов или сотрудников для пересылки."
+                    } else {
+                        "Ничего не найдено. Измените запрос."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).padding(top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (showSavedQuickOption) {
+                    item(key = "SAVED") {
+                        ForwardTargetRow(
+                            title = "Избранное",
+                            subtitle = "Личные заметки",
+                            selected = selectedKey == "SAVED",
+                            isSaved = true,
+                            onClick = { selectedKey = "SAVED" }
                         )
                     }
                 }
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Поиск по чатам") },
-                    singleLine = true,
-                    leadingIcon = {
-                        ErpIcon(ErpIconGlyph.Search, modifier = Modifier.size(18.dp))
-                    },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }, modifier = Modifier.size(36.dp)) {
-                                ErpIcon(ErpIconGlyph.Close, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
-                )
-                if (filteredRows.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (targetRows.isEmpty()) "Нет доступных чатов для пересылки." else "Чаты не найдены. Измените запрос.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                if (filteredChats.isNotEmpty()) {
+                    item(key = "hdr-chats") {
+                        androidx.compose.material3.Text(
+                            text = "Чаты",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 6.dp, top = 6.dp, bottom = 2.dp)
                         )
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).padding(top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        items(filteredRows, key = { (target, _) -> "${target.kind}:${target.id}" }) { (target, title) ->
-                            val key = "${target.kind}:${target.id}"
-                            val selected = key == selectedKey
-                            Surface(
-                                onClick = { selectedKey = key },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Avatar(name = title, size = 32.dp)
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            text = title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = target.kind.localizedName(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-                                        if (selected) {
-                                            ErpIcon(
-                                                glyph = ErpIconGlyph.CheckCircle,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    items(filteredChats, key = { (target, _) -> "${target.kind}:${target.id}" }) { (target, title) ->
+                        val key = "${target.kind}:${target.id}"
+                        ForwardTargetRow(
+                            title = title,
+                            subtitle = if (target.isSavedMessages) "Личные заметки" else target.kind.localizedSingularName(),
+                            selected = key == selectedKey,
+                            isSaved = target.isSavedMessages,
+                            onClick = { selectedKey = key }
+                        )
+                    }
+                }
+                if (filteredUsers.isNotEmpty()) {
+                    item(key = "hdr-users") {
+                        androidx.compose.material3.Text(
+                            text = "Сотрудники",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 2.dp)
+                        )
+                    }
+                    items(filteredUsers, key = { "USER:${it.id}" }) { user ->
+                        val key = "USER:${user.id}"
+                        ForwardTargetRow(
+                            title = user.fullName,
+                            subtitle = "Новый личный чат",
+                            selected = key == selectedKey,
+                            isSaved = false,
+                            onClick = { selectedKey = key }
+                        )
                     }
                 }
             }
+        }
     }
+}
+
+@Composable
+private fun ForwardTargetRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    isSaved: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isSaved) {
+                org.example.project.ui.theme.IconBadge(
+                    glyph = ErpIconGlyph.Star,
+                    gradient = org.example.project.ui.theme.Gradients.Primary,
+                    size = 32.dp,
+                    iconSize = 16.dp
+                )
+            } else {
+                Avatar(name = title, size = 32.dp)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                androidx.compose.material3.Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                androidx.compose.material3.Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                if (selected) {
+                    ErpIcon(
+                        glyph = ErpIconGlyph.CheckCircle,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun ConversationSystemEvent(message: ConversationMessageDto) {
@@ -1256,7 +1503,7 @@ internal fun AttachmentRow(
     contentColor: Color = LocalContentColor.current,
     actionColor: Color = MaterialTheme.colorScheme.primary
 ) {
-    Row(modifier = modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(attachment.fileName, style = MaterialTheme.typography.labelMedium, color = contentColor)
             Text(

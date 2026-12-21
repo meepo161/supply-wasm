@@ -119,7 +119,8 @@ fun BomScreen(
             error = state.operationError,
             onFormChange = viewModel::updateEditLineForm,
             onSave = viewModel::updateLine,
-            onDismiss = viewModel::dismissDialog
+            onDismiss = viewModel::dismissDialog,
+            nomenclature = state.nomenclature
         )
         BomDialog.Explode -> ExplodeDialog(
             form = state.explodeForm,
@@ -280,7 +281,13 @@ private fun RevisionDetailPage(
         if (state.isLoading && state.revisionLines.isEmpty()) {
             LoadingOverlay()
         } else if (state.revisionLines.isEmpty()) {
-            EmptyState("Нет строк BOM. Создайте первую.")
+            EmptyState(
+                if (revision.status.isReadOnly() || !viewModel.hasPermission("bom", "update")) {
+                    "В этой ревизии нет строк BOM."
+                } else {
+                    "Нет строк BOM. Создайте первую."
+                }
+            )
         } else {
             BomLinesGrid(
                 lines = state.revisionLines,
@@ -530,7 +537,7 @@ private fun BomRevisionDiffDialog(
             Box {
                 val selectedTarget = others.firstOrNull { it.id == state.diffTargetRevisionId } ?: others.first()
                 OutlinedButton(onClick = { expanded = true }) {
-                    Text("Сравнить с: ${selectedTarget.revisionNumber} (${selectedTarget.status.localizedName()})")
+                    Text("Сравнить с: ${selectedTarget.revisionNumber} (${selectedTarget.status.localizedName()}) ▾")
                 }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     others.forEach { rev ->
@@ -544,9 +551,7 @@ private fun BomRevisionDiffDialog(
                     }
                 }
             }
-            if (state.activeDialog == null) {
             state.operationError?.let { ErrorMessageCard(error = it) }
-        }
             val diff = state.revisionDiff
             if (diff != null) {
                 if (diff.items.isEmpty()) {
@@ -556,11 +561,16 @@ private fun BomRevisionDiffDialog(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(diff.items) { item ->
+                        items(diff.items, key = { "${it.code}:${it.kind.name}:${it.leftQuantity}:${it.rightQuantity}" }) { item ->
+                            val kindLabel = when (item.kind.name) {
+                                "ADDED" -> "Добавлено"
+                                "REMOVED" -> "Удалено"
+                                "CHANGED" -> "Изменено"
+                                else -> item.kind.name
+                            }
+                            val unitLabel = if (item.unit.equals("pcs", ignoreCase = true)) "шт" else item.unit
                             Text(
-
-                                text = "[${item.kind.name}] ${item.code} · ${item.name} (${item.unit}): было ${item.leftQuantity ?: "—"}, стало ${item.rightQuantity ?: "—"}",
-
+                                text = "[$kindLabel] ${item.code} · ${item.name} ($unitLabel): было ${item.leftQuantity ?: "—"}, стало ${item.rightQuantity ?: "—"}",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -612,9 +622,7 @@ private fun BomWhereUsedDialog(
                     }
                 }
             }
-            if (state.activeDialog == null) {
             state.operationError?.let { ErrorMessageCard(error = it) }
-        }
             if (state.whereUsedItems.isEmpty()) {
                 Text("Компонент не используется ни в одной ревизии BOM.")
             } else {
@@ -622,14 +630,15 @@ private fun BomWhereUsedDialog(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(state.whereUsedItems) { item ->
+                    items(state.whereUsedItems, key = { "${it.revisionId}:${it.lineId}" }) { item ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val unitLabel = if (item.unit.equals("pcs", ignoreCase = true)) "шт" else item.unit
                             Text(
-                                text = "${item.modelCode} (${item.revisionNumber}) • кол-во ${item.quantity} ${item.unit}",
+                                text = "${item.modelCode} (${item.revisionNumber}) • кол-во ${item.quantity} $unitLabel",
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f)
                             )

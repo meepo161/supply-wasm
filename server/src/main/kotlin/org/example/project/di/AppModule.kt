@@ -55,6 +55,8 @@ fun appModule(config: AppConfig, pushTransport: PushTransport? = null) = module 
     single { ProjectRepository(get()) }
     single { ProjectHistoryRepository(get()) }
     single { ProjectPlanRepository(get()) }
+    single { org.example.project.repository.ContractScheduleRepository(get()) }
+    single { ContractScheduleService(get(), get(), get(), get(), get(), get()) }
     single { ChatRepository(get()) }
     single { TaskRepository(get()) }
     single { NotificationRepository(get()) }
@@ -68,7 +70,8 @@ fun appModule(config: AppConfig, pushTransport: PushTransport? = null) = module 
     single { LoginThrottleService(get()) }
     single { MessageRateLimiter() }
 
-    single { AuthService(get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { AuthService(get(), get(), get(), get(), get(), get()) }
+    single { EmployeeSeedService(get(), get(), get(), get(), get()) }
     single { UserService(get(), get(), get(), get(), get()) }
     single { DepartmentService(get(), get()) }
     single { RoleService(get(), get(), get(), get(), get()) }
@@ -157,7 +160,40 @@ fun appModule(config: AppConfig, pushTransport: PushTransport? = null) = module 
     }
     single { DemandService(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { ErpExtrasService(get(), get(), get()) }
-    single<LlmProvider> { OllamaLlmProvider(config.assistant) }
+    single { AssistantSettingsStore(config.assistant, config.storagePath) }
+    single<LlmProvider> {
+        val store = get<AssistantSettingsStore>()
+        RoutingLlmProvider(
+            settingsStore = store,
+            localProvider = OllamaLlmProvider { store.currentLocalSettings() },
+            oauthProvider = OpenAiOAuthLlmProvider(store)
+        )
+    }
     single { AssistantConversationRepository(get()) }
-    single { AssistantService(config.assistant, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    single {
+        AssistantService(
+            settings = config.assistant,
+            llmProvider = get(),
+            searchService = get(),
+            taskService = get(),
+            wmsService = get(),
+            demandService = get(),
+            purchaseOrderService = get(),
+            supplierService = get(),
+            projectService = get(),
+            productionService = get(),
+            conversationRepository = get(),
+            erpEventBus = get(),
+            settingsStore = get(),
+            bomService = get(),
+            receiptService = get(),
+            wmsIssueService = get(),
+            wmsTransferService = get(),
+            documentService = get(),
+            approvalService = get(),
+            supplierClaimService = get(),
+            supplierInvoiceService = get(),
+            auditService = get()
+        )
+    }
 }

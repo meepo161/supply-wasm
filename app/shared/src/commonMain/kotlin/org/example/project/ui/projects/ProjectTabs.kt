@@ -119,11 +119,6 @@ fun ProjectTabsSection(
     if (!canSeeTabs) return
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = state.selectedTab.title,
-            style = MaterialTheme.typography.titleMedium
-        )
-
         if (state.tabLoading) {
             Box(
                 modifier = Modifier.fillMaxWidth().height(80.dp),

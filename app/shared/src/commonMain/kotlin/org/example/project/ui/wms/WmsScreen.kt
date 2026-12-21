@@ -1,5 +1,7 @@
 package org.example.project.ui.wms
 
+import org.example.project.ui.theme.ErpFormRow
+import org.example.project.ui.theme.ErpTab
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -295,7 +297,12 @@ internal fun TabHeader(
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            org.example.project.ui.theme.ErpIconButton(
+                glyph = ErpIconGlyph.Refresh,
+                contentDescription = "Обновить",
+                onClick = onRefresh
+            )
             Button(onClick = onCreate, enabled = createEnabled) { Text(createLabel) }
         }
     }
@@ -424,7 +431,7 @@ private fun NomenclatureTab(
             onRefresh = viewModel::loadNomenclature,
             createLabel = "Создать номенклатуру"
         )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             OutlinedTextField(
                 value = state.nomenclatureSearch,
                 onValueChange = viewModel::updateNomenclatureSearch,
@@ -460,6 +467,7 @@ private fun NomenclatureTab(
             )
         } else {
             NomenclatureGrid(
+                showSearch = false,
                 stockByItem = stockByItem,
                 items = visibleItems,
                 onClick = { viewModel.selectNomenclature(it) },
@@ -481,8 +489,7 @@ private fun StockTab(
             val availOk = !filterOnlyAvailable || (item.availableQty.toDoubleOrNull() ?: 0.0) > 0.0
             val quarantineOk = !filterQuarantineOnly || item.locationPurpose in setOf(
                 StorageLocationPurpose.QUARANTINE,
-                StorageLocationPurpose.DEFECT,
-                StorageLocationPurpose.TEMPORARY
+                StorageLocationPurpose.DEFECT
             )
             availOk && quarantineOk
         }
@@ -496,119 +503,122 @@ private fun StockTab(
         state.stock.count { it.locationPurpose == StorageLocationPurpose.QUARANTINE || it.locationPurpose == StorageLocationPurpose.DEFECT }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-        androidx.compose.foundation.layout.FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val narrow = maxWidth < 600.dp || maxHeight < 540.dp
+        Column(
+            modifier = if (narrow) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(text = "Остатки на складе", style = MaterialTheme.typography.headlineSmall)
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    viewModel.selectTab(WmsTab.RESERVATIONS)
-                    viewModel.showDialog(WmsDialog.CreateReservation)
-                }) { Text("Резерв") }
-                OutlinedButton(onClick = {
-                    viewModel.selectTab(WmsTab.TRANSFERS)
-                    viewModel.showDialog(WmsDialog.CreateTransfer)
-                }) { Text("Перемещение") }
-                OutlinedButton(onClick = {
-                    viewModel.selectTab(WmsTab.ISSUES)
-                    viewModel.showDialog(WmsDialog.CreateIssue)
-                }) { Text("Выдача") }
-            }
-        }
-
-        // Сводка по остаткам: плитки «Позиций», «Доступно» и «Карантин» включают быструю фильтрацию.
-        // На узком экране плитки идут по две в ряд, а не сжимаются в столбики.
-        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-        androidx.compose.foundation.layout.FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            maxItemsInEachRow = if (maxWidth < 600.dp) 2 else 5
-        ) {
-            StockKpiCard("Позиций", "${filteredStock.size}", Brand.Blue, Modifier.weight(1f).clickable {
-                filterOnlyAvailable = false
-                filterQuarantineOnly = false
-            })
-            StockKpiCard("Физически", totalPhysical.text, Brand.Indigo, Modifier.weight(1f), hint = totalPhysical.hint)
-            StockKpiCard("В резерве", totalReserved.text, Brand.Amber, Modifier.weight(1f), hint = totalReserved.hint)
-            StockKpiCard("Доступно", totalAvailable.text, Brand.Teal, Modifier.weight(1f), hint = totalAvailable.hint, onClick = {
-                filterOnlyAvailable = !filterOnlyAvailable
-            })
-            StockKpiCard("Карантин / брак", "$quarantineCount", if (quarantineCount > 0) Brand.Rose else Brand.Graphite, Modifier.weight(1f).clickable {
-                filterQuarantineOnly = !filterQuarantineOnly
-            })
-        }
-        }
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically
-        ) {
-            SearchableDropdown(
-                items = state.warehouses,
-                selected = state.warehouses.find { it.id == state.stockFilters.warehouseId },
-                onSelect = {
-                    viewModel.updateStockFilters(state.stockFilters.copy(warehouseId = it.id))
-                    viewModel.loadStock()
-                },
-                onClear = {
-                    viewModel.updateStockFilters(state.stockFilters.copy(warehouseId = null))
-                    viewModel.loadStock()
-                },
-                clearText = "Все склады",
-                label = "Склад",
-                itemText = { "${it.code} · ${it.name}" },
-                modifier = Modifier.widthIn(min = 180.dp, max = 250.dp)
-            )
-            FilterChip(
-                selected = filterOnlyAvailable,
-                onClick = { filterOnlyAvailable = !filterOnlyAvailable },
-                label = { Text("Только доступные к резерву") }
-            )
-            FilterChip(
-                selected = filterQuarantineOnly,
-                onClick = { filterQuarantineOnly = !filterQuarantineOnly },
-                label = { Text("Карантин / брак ($quarantineCount)") }
-            )
-            if (state.lowStock.isNotEmpty()) {
-                TextButton(onClick = { viewModel.selectTab(WmsTab.MOVEMENTS) }) {
-                    Text("Ниже минимума: ${state.lowStock.size}", color = org.example.project.ui.theme.readableAccent(Brand.Rose))
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(text = "Остатки на складе", style = MaterialTheme.typography.headlineSmall)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        viewModel.selectTab(WmsTab.RESERVATIONS)
+                        viewModel.showDialog(WmsDialog.CreateReservation)
+                    }) { Text("+ Резерв") }
+                    OutlinedButton(onClick = {
+                        viewModel.selectTab(WmsTab.TRANSFERS)
+                        viewModel.showDialog(WmsDialog.CreateTransfer)
+                    }) { Text("+ Перемещение") }
+                    Button(onClick = {
+                        viewModel.selectTab(WmsTab.ISSUES)
+                        viewModel.showDialog(WmsDialog.CreateIssue)
+                    }) { Text("+ Выдача") }
                 }
             }
-            Spacer(Modifier.weight(1f))
-            if (filterOnlyAvailable || filterQuarantineOnly || state.stockFilters != StockFilters()) {
-                TextButton(onClick = {
+
+            // Сводка по остаткам: плитки «Позиций», «Доступно» и «Карантин» включают быструю фильтрацию.
+            // На узком экране плитки идут по две в ряд, а не сжимаются в столбики.
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            androidx.compose.foundation.layout.FlowRow(
+                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.outlineVariant).padding(1.dp),
+                horizontalArrangement = Arrangement.spacedBy(1.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+                maxItemsInEachRow = if (maxWidth < 600.dp) 2 else 5
+            ) {
+                StockKpiCard("Позиций", "${filteredStock.size}", Brand.Blue, Modifier.weight(1f).clickable {
                     filterOnlyAvailable = false
                     filterQuarantineOnly = false
-                    viewModel.updateStockFilters(StockFilters())
-                    viewModel.loadStock()
-                }) { Text("Сбросить", softWrap = false) }
+                })
+                StockKpiCard("Физически", totalPhysical.text, Brand.Indigo, Modifier.weight(1f), hint = totalPhysical.hint)
+                StockKpiCard("В резерве", totalReserved.text, Brand.Amber, Modifier.weight(1f), hint = totalReserved.hint)
+                StockKpiCard("Доступно", totalAvailable.text, Brand.Teal, Modifier.weight(1f), hint = totalAvailable.hint, onClick = {
+                    filterOnlyAvailable = !filterOnlyAvailable
+                })
+                StockKpiCard("Карантин / брак", "$quarantineCount", if (quarantineCount > 0) Brand.Rose else Brand.Graphite, Modifier.weight(1f).clickable {
+                    filterQuarantineOnly = !filterQuarantineOnly
+                })
             }
-        }
+            }
 
-        state.operationError?.let { ErrorMessageCard(error = it) }
-        if (state.isLoading && state.stock.isEmpty()) {
-            LoadingOverlay()
-        } else if (filteredStock.isEmpty()) {
-            EmptyState("Остатки не найдены. Сбросьте фильтры или воспользуйтесь поиском по таблице.")
-        } else {
-            StockGrid(
-                stock = filteredStock,
-                warehouses = state.warehouses,
-                nomenclature = state.nomenclature,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                onClick = { viewModel.openNomenclature(it.nomenclatureId) }
-            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                SearchableDropdown(
+                    items = state.warehouses,
+                    selected = state.warehouses.find { it.id == state.stockFilters.warehouseId },
+                    onSelect = {
+                        viewModel.updateStockFilters(state.stockFilters.copy(warehouseId = it.id))
+                        viewModel.loadStock()
+                    },
+                    onClear = {
+                        viewModel.updateStockFilters(state.stockFilters.copy(warehouseId = null))
+                        viewModel.loadStock()
+                    },
+                    clearText = "Все склады",
+                    label = "Склад",
+                    itemText = { "${it.code} · ${it.name}" },
+                    modifier = Modifier.widthIn(min = 180.dp, max = 250.dp)
+                )
+                FilterChip(
+                    selected = filterOnlyAvailable,
+                    onClick = { filterOnlyAvailable = !filterOnlyAvailable },
+                    label = { Text("Только доступные к резерву") }
+                )
+                FilterChip(
+                    selected = filterQuarantineOnly,
+                    onClick = { filterQuarantineOnly = !filterQuarantineOnly },
+                    label = { Text("Карантин / брак ($quarantineCount)") }
+                )
+                if (state.lowStock.isNotEmpty()) {
+                    TextButton(onClick = { viewModel.selectTab(WmsTab.MOVEMENTS) }) {
+                        Text("Ниже минимума: ${state.lowStock.size}", color = org.example.project.ui.theme.readableAccent(Brand.Rose))
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (filterOnlyAvailable || filterQuarantineOnly || state.stockFilters != StockFilters()) {
+                    TextButton(onClick = {
+                        filterOnlyAvailable = false
+                        filterQuarantineOnly = false
+                        viewModel.updateStockFilters(StockFilters())
+                        viewModel.loadStock()
+                    }) { Text("Сбросить", softWrap = false) }
+                }
+            }
+
+            state.operationError?.let { ErrorMessageCard(error = it) }
+            if (state.isLoading && state.stock.isEmpty()) {
+                LoadingOverlay()
+            } else if (filteredStock.isEmpty()) {
+                EmptyState("Остатки не найдены. Сбросьте фильтры или воспользуйтесь поиском по таблице.")
+            } else {
+                StockGrid(
+                    stock = filteredStock,
+                    warehouses = state.warehouses,
+                    nomenclature = state.nomenclature,
+                    modifier = Modifier.fillMaxWidth().then(if (narrow) Modifier.height(420.dp) else Modifier.weight(1f)),
+                    onClick = { viewModel.openNomenclature(it.nomenclatureId) }
+                )
+            }
         }
     }
 }
@@ -626,12 +636,7 @@ private fun StockKpiCard(
     val alarming = accent == Brand.Rose
     Surface(
         modifier = (if (onClick != null) modifier.clickable { onClick() } else modifier).heightIn(min = 76.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = if (alarming) accent.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            if (alarming) accent.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
-        )
+        color = if (alarming) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -2361,26 +2366,19 @@ private fun WmsTopNav(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             primaryItems.forEach { entry ->
                 val count = wmsTabCount(entry.tab, state)
                 val selected = state.selectedTab == entry.tab
-                val label = if (count > 0) "${entry.tab.title} ($count)" else entry.tab.title
-                org.example.project.ui.theme.SoftButton(
-                    text = label,
-                    onClick = { onSelectTab(entry.tab) },
-                    // Активная вкладка — обычный акцент интерфейса, а не цвет раздела (жёлтый читался как предупреждение).
-                    tint = if (selected) null else Brand.Slate,
-                    leadingIcon = entry.glyph
-                )
+                ErpTab(entry.tab.title, selected, count.takeIf { it > 0 }) { onSelectTab(entry.tab) }
             }
 
             Box {
                 org.example.project.ui.theme.SoftButton(
-                    text = activeOperation?.let { "Операции: ${it.tab.title} ▾" } ?: "Операции ▾",
+                    text = activeOperation?.let { "${it.tab.title} ▾" } ?: "Операции ▾",
                     onClick = { opsExpanded = true },
                     tint = if (activeOperation != null) null else Brand.Slate,
                     leadingIcon = activeOperation?.glyph ?: ErpIconGlyph.Clock
@@ -2402,7 +2400,7 @@ private fun WmsTopNav(
 
             Box {
                 org.example.project.ui.theme.SoftButton(
-                    text = activeDict?.let { "Справочники: ${it.tab.title} ▾" } ?: "Справочники ▾",
+                    text = activeDict?.let { "${it.tab.title} ▾" } ?: "Справочники ▾",
                     onClick = { dictExpanded = true },
                     tint = if (activeDict != null) null else Brand.Slate,
                     leadingIcon = activeDict?.glyph ?: ErpIconGlyph.Warehouse

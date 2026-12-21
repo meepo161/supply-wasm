@@ -67,6 +67,7 @@ fun ProjectListScreen(
     onProjectClick: (ProjectDto) -> Unit,
     onCreateClick: () -> Unit,
     onRefresh: () -> Unit,
+    onContracts: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -97,7 +98,11 @@ fun ProjectListScreen(
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SoftButton(text = "График договоров", onClick = onContracts)
                 GradientButton(
                     text = "Новый проект",
                     onClick = onCreateClick,
@@ -161,6 +166,24 @@ fun ProjectListScreen(
                             label = { Text("Завершённые (${projects.count { it.status == ProjectStatus.COMPLETED || it.status == ProjectStatus.CLOSED }})") }
                         )
                     }
+                    if (filteredProjects.isEmpty()) {
+                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                EmptyState(
+                                    title = "По выбранному фильтру проектов нет",
+                                    text = "Сбросьте фильтр, чтобы увидеть весь портфель проектов",
+                                    glyph = ErpIconGlyph.Projects,
+                                    accent = Brand.Indigo
+                                )
+                                org.example.project.ui.theme.OutlinedButton(onClick = { statusFilter = "ALL" }) {
+                                    Text("Сбросить фильтр")
+                                }
+                            }
+                        }
+                    } else {
                     val data = remember(filteredProjects) {
                         mapOf(
                             "Номер" to filteredProjects.map { it.number },
@@ -206,6 +229,7 @@ fun ProjectListScreen(
                             }
                         }
                     )
+                    }
                 }
             }
         }

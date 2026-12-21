@@ -1,5 +1,6 @@
 package org.example.project.ui.wms.card
 
+import org.example.project.ui.theme.ErpFormRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -174,12 +175,12 @@ internal fun EditCardDialog(
             )
         }
         Section("Производитель и параметры")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ErpFormRow {
             OutlinedTextField(manufacturer, { manufacturer = it; touch("manufacturer") }, label = { Text("Производитель") }, singleLine = true, isError = serverError("manufacturer"), modifier = Modifier.weight(1f))
             OutlinedTextField(manufacturerModel, { manufacturerModel = it; touch("manufacturerModel") }, label = { Text("Модель производителя") }, singleLine = true, isError = serverError("manufacturerModel"), modifier = Modifier.weight(1f))
             OutlinedTextField(article, { article = it; touch("article") }, label = { Text("Артикул") }, singleLine = true, isError = serverError("article"), modifier = Modifier.weight(1f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ErpFormRow {
             NumberField(weight, { weight = it; touch("weightKg") }, "Масса, кг", Modifier.weight(1f), serverError("weightKg"))
             NumberField(length, { length = it; touch("lengthMm") }, "Длина, мм", Modifier.weight(1f), serverError("lengthMm"))
             NumberField(width, { width = it; touch("widthMm") }, "Ширина, мм", Modifier.weight(1f), serverError("widthMm"))
@@ -198,7 +199,7 @@ internal fun EditCardDialog(
         }
         TextButton(onClick = { attributes.add(AttributeDraft("", "", "")) }) { Text("+ Добавить характеристику") }
         Section("Запас и закупка")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ErpFormRow {
             NumberField(minStock, { minStock = it; touch("minStock") }, "Мин. запас, ${item.unit}", Modifier.weight(1f), serverError("minStock"))
             NumberField(safetyStock, { safetyStock = it; touch("safetyStock") }, "Страховой запас, ${item.unit}", Modifier.weight(1f), serverError("safetyStock"))
             OutlinedTextField(
@@ -207,7 +208,7 @@ internal fun EditCardDialog(
                 isError = leadTimeValue == null || serverError("leadTimeDays"), modifier = Modifier.weight(1f)
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ErpFormRow {
             NumberField(minOrder, { minOrder = it; touch("minOrderQty") }, "Мин. партия, ${item.unit}", Modifier.weight(1f), serverError("minOrderQty"))
             NumberField(multiple, { multiple = it; touch("orderMultiple") }, "Кратность заказа, ${item.unit}", Modifier.weight(1f), serverError("orderMultiple"))
         }
@@ -328,7 +329,7 @@ internal fun DemandDialog(
             ErpFilterChip(selected = source == DemandSourceType.MANUAL, onClick = { source = DemandSourceType.MANUAL }, label = { Text("Ручная") })
             ErpFilterChip(selected = source == DemandSourceType.STOCKPILE, onClick = { source = DemandSourceType.STOCKPILE }, label = { Text("На задел") })
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ErpFormRow {
             OutlinedTextField(
                 quantity, { quantity = it },
                 label = { Text("Количество, ${item.unit}") }, singleLine = true, isError = qtyValue == null || qtyValue <= 0,
@@ -441,7 +442,7 @@ internal fun AnalogDialog(
             emptyText = "Нет подходящих активных позиций",
             modifier = Modifier.fillMaxWidth()
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ErpFormRow {
             OutlinedTextField(
                 factor, { factor = it },
                 label = { Text("Коэффициент: 1 ${card.item.unit} = ? аналога") }, singleLine = true,

@@ -160,7 +160,8 @@ class SmokeApiRobustnessTest {
             "/api/admin/bootstrap",
             "/api/admin/bootstrap-status",
             "/api/push/public-key",
-            "/api/auth/logout" // идемпотентный выход без сессии допустим
+            "/api/auth/logout", // идемпотентный выход без сессии допустим
+            "/api/assistant/oauth/callback" // OAuth redirect из браузера
         )
 
         /** Не проигрываются от имени сотрудников: меняют саму сессию или учётку. */
@@ -182,7 +183,6 @@ class SmokeApiRobustnessTest {
          * при исправлении запись удаляется, и тест начинает охранять поведение.
          */
         val KNOWN_DEFECTS: Map<String, String> = mapOf(
-            "AUDIT-09" to "Нечисловой id в /api/departments, /api/roles, /api/permissions даёт 500 (toLong без проверки)",
             "PUSH-503" to "Push без VAPID-ключей отвечает 503 — ожидаемо для неподключённого сервиса"
         )
 
@@ -191,8 +191,6 @@ class SmokeApiRobustnessTest {
             val status = actual.toIntOrNull() ?: return null
             return when {
                 status == 503 && case.contains("/api/push/subscriptions") -> "PUSH-503"
-                status == 500 && case.contains("id=abc") &&
-                    listOf("/api/departments/", "/api/roles/", "/api/permissions/").any { case.contains(it) } -> "AUDIT-09"
                 else -> null
             }
         }

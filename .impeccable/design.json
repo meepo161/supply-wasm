@@ -1,0 +1,229 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-18T21:10:00+01:00",
+  "title": "Design System: ERP «Авиаагрегат-Н»",
+  "extensions": {
+    "colorMeta": {
+      "factory-blue": {
+        "role": "primary",
+        "displayName": "Заводской синий",
+        "canonical": "#1C5FC9",
+        "tonalRamp": [
+          "#071B3D",
+          "#0E2E63",
+          "#163F82",
+          "#1C5FC9",
+          "#4A82DB",
+          "#8DB4F2",
+          "#C4D9FA",
+          "#DCE6F7"
+        ]
+      },
+      "signal-amber": {
+        "role": "accent",
+        "displayName": "Сигнальный янтарь",
+        "canonical": "#E0A21B",
+        "tonalRamp": [
+          "#3D2903",
+          "#6B4705",
+          "#9A6206",
+          "#C98510",
+          "#E0A21B",
+          "#EDBC4E",
+          "#F7D98C",
+          "#FCF0CE"
+        ]
+      },
+      "teal-process": {
+        "role": "tertiary",
+        "displayName": "Производственный бирюзовый",
+        "canonical": "#0F7A70",
+        "tonalRamp": [
+          "#00221E",
+          "#00352F",
+          "#0E4740",
+          "#0F7067",
+          "#0F7A70",
+          "#3EA49A",
+          "#6CCBBC",
+          "#D3ECE8"
+        ]
+      },
+      "danger-red": {
+        "role": "error",
+        "displayName": "Опасность / отмена",
+        "canonical": "#B3261E",
+        "tonalRamp": [
+          "#3B0805",
+          "#5C0B07",
+          "#851812",
+          "#B3261E",
+          "#D14C44",
+          "#E57B74",
+          "#F2A39B",
+          "#FBE3E1"
+        ]
+      },
+      "ink": {
+        "role": "neutral-text",
+        "displayName": "Тушь / Графит",
+        "canonical": "#111821",
+        "tonalRamp": [
+          "#0C1118",
+          "#111821",
+          "#1A222D",
+          "#252E3A",
+          "#465263",
+          "#94A3B8",
+          "#C5D0DF",
+          "#E7EDF5"
+        ]
+      },
+      "canvas-mist": {
+        "role": "neutral-bg",
+        "displayName": "Холодный серый фон",
+        "canonical": "#E7EDF5",
+        "tonalRamp": [
+          "#0C1118",
+          "#18202A",
+          "#475569",
+          "#94A3B8",
+          "#C5D0DF",
+          "#E2E8F0",
+          "#E7EDF5",
+          "#FFFFFF"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display Small",
+        "purpose": "Крупные сводные показатели и заголовки приветствия."
+      },
+      "headline": {
+        "displayName": "Headline Medium",
+        "purpose": "Заголовки экранов и ключевых модулей."
+      },
+      "title": {
+        "displayName": "Title Medium",
+        "purpose": "Заголовки карточек, таблиц и диалогов."
+      },
+      "body": {
+        "displayName": "Body Medium",
+        "purpose": "Основной текст таблиц, карточек задач и форм."
+      },
+      "label": {
+        "displayName": "Label Large",
+        "purpose": "Подписи кнопок, фильтров и статусных меток."
+      }
+    },
+    "shadows": [
+      {
+        "name": "none",
+        "value": "none",
+        "purpose": "Поверхности и карточки лежат в плоскости страницы."
+      },
+      {
+        "name": "dialog",
+        "value": "0 16px 40px rgba(17, 24, 33, 0.24)",
+        "purpose": "Модальные диалоги (ErpDialog, shadowElevation = 16 dp)."
+      }
+    ],
+    "motion": [
+      {
+        "name": "interactive-state",
+        "value": "150ms cubic-bezier(0.2, 0, 0, 1)",
+        "purpose": "Плавный отклик наведения и нажатия на карточках и фильтрах."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact",
+        "value": "640px"
+      },
+      {
+        "name": "wide",
+        "value": "900px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Основное действие экрана или формы (сплошной Заводской синий, без тени).",
+      "html": "<button class=\"ds-btn-primary\">СОХРАНИТЬ</button>",
+      "css": ".ds-btn-primary { background: #1C5FC9; color: #FFFFFF; border: none; border-radius: 6px; padding: 10px 20px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 13px; font-weight: 500; cursor: pointer; transition: background 0.15s ease; } .ds-btn-primary:hover { background: #163F82; } .ds-btn-primary:focus-visible { outline: 2px solid #1C5FC9; outline-offset: 2px; } .ds-btn-primary:active { background: #0E2E63; }"
+    },
+    {
+      "name": "Outlined Button",
+      "kind": "button",
+      "refersTo": "button-outlined",
+      "description": "Второстепенное действие с мягкой синей заливкой и 1 px рамкой.",
+      "html": "<button class=\"ds-btn-outlined\">Отмена</button>",
+      "css": ".ds-btn-outlined { background: rgba(28, 95, 201, 0.12); color: #1C5FC9; border: 1px solid rgba(28, 95, 201, 0.42); border-radius: 6px; padding: 10px 20px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 13px; font-weight: 500; cursor: pointer; transition: background 0.15s ease; } .ds-btn-outlined:hover { background: rgba(28, 95, 201, 0.20); } .ds-btn-outlined:focus-visible { outline: 2px solid #1C5FC9; outline-offset: 2px; } .ds-btn-outlined:active { background: rgba(28, 95, 201, 0.26); }"
+    },
+    {
+      "name": "Filter Chip",
+      "kind": "chip",
+      "refersTo": "filter-chip",
+      "description": "Плашка фильтра с предсказуемым состоянием наведения и выбора.",
+      "html": "<button class=\"ds-chip ds-chip-selected\">В работе</button>",
+      "css": ".ds-chip { min-height: 32px; background: rgba(255, 255, 255, 0.6); color: #111821; border: 1px solid #C5D0DF; border-radius: 6px; padding: 6px 12px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 13px; font-weight: 500; cursor: pointer; } .ds-chip:hover { background: rgba(28, 95, 201, 0.07); border-color: rgba(28, 95, 201, 0.30); } .ds-chip-selected { background: rgba(28, 95, 201, 0.14); border-color: rgba(28, 95, 201, 0.45); color: #1C5FC9; font-weight: 600; } .ds-chip:focus-visible { outline: 2px solid #1C5FC9; outline-offset: 1px; }"
+    },
+    {
+      "name": "Input Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Поле ввода со светлой заливкой #F1F5FA и чёткой рамкой #94A3B8.",
+      "html": "<input class=\"ds-input\" type=\"text\" value=\"АГН-042\" />",
+      "css": ".ds-input { background: #F1F5FA; color: #111821; border: 1px solid #94A3B8; border-radius: 6px; padding: 10px 14px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 13.5px; outline: none; } .ds-input:focus { background: #FFFFFF; border-color: #1C5FC9; border-width: 2px; padding: 9px 13px; }"
+    },
+    {
+      "name": "Work Card",
+      "kind": "card",
+      "refersTo": "card-surface",
+      "description": "Непрозрачная карточка рабочей области на плоской странице с границей 1 px.",
+      "html": "<div class=\"ds-card\"><strong>Заказ поставщику #104</strong><p>Ожидает согласования</p></div>",
+      "css": ".ds-card { background: #FFFFFF; color: #111821; border: 1px solid #C5D0DF; border-radius: 10px; padding: 16px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 13.5px; } .ds-card strong { display: block; font-size: 15px; font-weight: 600; margin-bottom: 4px; } .ds-card p { margin: 0; color: #475569; } .ds-card:hover { border-color: #1C5FC9; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "«Заводской чертёж» (Industrial Blueprint)",
+    "overview": "Интерфейс строится как точный инженерный и операционный инструмент: спокойный, плотный и предсказуемый, без декоративного шума. Данные, таблицы и статусы всегда читаются раньше оформления — фон остаётся ровным и нейтральным, а цвет используется только для действия, навигации и семантики состояний.\n\nВ коде (`app/shared/src/commonMain/kotlin/org/example/project/ui/theme/`) сознательно устранены неоновые градиенты, цветные фоновые пятна и полупрозрачное «стекло». Поверхности непрозрачны, чётко разделены границами (1 dp), а единая система скруглений различает тип элемента (поле, кнопка, карточка, диалог), не превращаясь в украшение.",
+    "keyCharacteristics": [
+      "Точный, сдержанный и контрастный промышленный стиль (контраст текста на заливках не ниже 4.5:1)",
+      "Непрозрачные поверхности и тонкие границы (1 dp) вместо декоративного размытия и многослойных теней",
+      "Единый цвет основного действия (Заводской синий `#1C5FC9`) и сигнальная отметка активного раздела (Сигнальный янтарь `#E0A21B`)",
+      "Системная типографика с гарантированной поддержкой кириллицы и плотными заголовками"
+    ],
+    "rules": [
+      {
+        "name": "The Single Action Color Rule",
+        "body": "Только Заводской синий (`#1C5FC9`) обозначает интерактивное основное действие и выбор; модульные цвета (океан, бирюза, янтарь) никогда не конкурируют с кнопкой сохранения или отправки.",
+        "section": "colors"
+      },
+      {
+        "name": "The Flat Plane Rule",
+        "body": "Карточки, таблицы и панели фильтров лежат на странице, а не парят над ней; тень допустима только у модальных диалогов.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do используйте обёртки из `org.example.project.ui.theme` (`Button`, `OutlinedButton`, `Tab`, `ErpFilterChip`, `OutlinedTextField`, `GlassCard`, `ErpDialog`) вместо прямых компонентов `androidx.compose.material3.*`.",
+      "Do сохраняйте контраст текста на заливках не ниже `4.5:1` и показывайте фокусную рамку `2 dp` (`erpInteractive`) при навигации с клавиатуры.",
+      "Do используйте сплошные семантические цвета и `1 dp` границы для разделения плотных таблиц и карточек."
+    ],
+    "donts": [
+      "Don't добавляйте неоновые, фиолетовые градиенты, декоративные фоновые пятна и полупрозрачное «стекло» (`backdrop-blur`).",
+      "Don't используйте тени (`shadowElevation`) на обычных карточках, кнопках и панелях — тень зарезервирована для диалогов (`16 dp`).",
+      "Don't применяйте красную заливку (`#B3261E`) для неразрушающих действий или декоративных акцентов."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "7eb9bf41617442253b3d7c13a53b22c8c41a38f2e519693429f19b9cf9bdc261"
+  }
+}

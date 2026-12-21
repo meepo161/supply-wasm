@@ -344,6 +344,7 @@ class ProjectPlanService(
             val milestone = planRepository.findMilestoneById(milestoneId)
                 ?: throw NotFoundException("project_milestone", milestoneId)
             val project = requireManageableProject(milestone.projectId, currentUser)
+            requireStandaloneMilestone(milestoneId)
             requireNotClosed(project, "milestone")
             if (milestone.status != "PLANNED") {
                 throw ConflictException("Reached, missed or cancelled milestone cannot be edited")
@@ -390,6 +391,7 @@ class ProjectPlanService(
             val milestone = planRepository.findMilestoneById(milestoneId)
                 ?: throw NotFoundException("project_milestone", milestoneId)
             requireManageableProject(milestone.projectId, currentUser)
+            requireStandaloneMilestone(milestoneId)
             if (milestone.status != "PLANNED") {
                 throw ConflictException("Milestone is already ${milestone.status}")
             }
@@ -423,6 +425,7 @@ class ProjectPlanService(
             val milestone = planRepository.findMilestoneById(milestoneId)
                 ?: throw NotFoundException("project_milestone", milestoneId)
             requireManageableProject(milestone.projectId, currentUser)
+            requireStandaloneMilestone(milestoneId)
             if (milestone.status != "PLANNED") {
                 throw ConflictException("Reached, missed or cancelled milestone cannot be deleted")
             }
@@ -665,6 +668,11 @@ class ProjectPlanService(
         if (responsePlan != null && responsePlan.isBlank() && responsePlan.isNotEmpty()) {
             throw ValidationException("Response plan must not be blank", mapOf("responsePlan" to "blank"))
         }
+    }
+
+    private fun requireStandaloneMilestone(id: Long) {
+        if (dsl.fetchOne("select 1 from contract_points where milestone_id=?", id) != null)
+            throw ConflictException("Эта контрольная точка управляется в графике договоров")
     }
 
     private fun requireReadableProject(projectId: Long, currentUser: CurrentUser): ProjectsRecord {

@@ -36,7 +36,6 @@ import org.example.project.ui.theme.Tab
 import org.example.project.ui.theme.SelectableText as Text
 import org.example.project.ui.theme.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -121,9 +120,6 @@ fun ProjectDetailScreen(
     var closeRequested by remember(project.id) { mutableStateOf(false) }
     var closeReason by remember(project.id) { mutableStateOf("") }
 
-    DisposableEffect(conversationViewModel) {
-        onDispose { conversationViewModel.close() }
-    }
     LaunchedEffect(project.status, project.version) {
         if (project.status == ProjectStatus.CLOSED) closeRequested = false
     }
@@ -198,7 +194,7 @@ fun ProjectDetailScreen(
             project = project,
             tasks = projectTasks,
             tabsState = tabsState,
-            onOpenTab = onTabSelected
+            onOpenTab = onTabChange
         )
 
         if (detailLoading) {
@@ -277,24 +273,34 @@ fun ProjectDetailScreen(
                 ProjectTab.DISCUSSION -> {
                     val conversationState by conversationViewModel.uiState.collectAsState()
                     val chat = conversationState.selectedConversation
-                    ConversationPanel(
-                        messages = conversationState.messages,
-                        canWrite = chat?.canWrite ?: true,
-                        currentUserId = currentUser.id,
-                        readOnlyHint = "Обсуждение доступно только для чтения.",
-                        onDraftChange = conversationViewModel::updateDraft,
-                        onSend = conversationViewModel::sendMessage,
-                        onRefresh = { conversationViewModel.refreshMessages() },
-                        onLoadMore = conversationViewModel::loadMoreNewer,
-                        onPickFile = conversationViewModel::pickFile,
-                        onClearFile = conversationViewModel::clearPendingFile,
-                        onDownloadAttachment = conversationViewModel::downloadAttachment,
-                        onOpenTask = onOpenTask,
-                        conversationKey = "PROJECT:${chat?.id ?: project.id}",
-                        participants = chat?.members.orEmpty(),
-                        forwardTargets = conversationState.items,
-                        viewModel = conversationViewModel
-                    )
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        conversationState.error?.let {
+                            ErrorMessageCard(
+                                error = it,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
+                        ConversationPanel(
+                            messages = conversationState.messages,
+                            canWrite = chat?.canWrite ?: false,
+                            currentUserId = currentUser.id,
+                            readOnlyHint = "Обсуждение доступно только для чтения.",
+                            onDraftChange = conversationViewModel::updateDraft,
+                            onSend = conversationViewModel::sendMessage,
+                            onRefresh = { conversationViewModel.refreshMessages() },
+                            onLoadMore = conversationViewModel::loadMoreNewer,
+                            onPickFile = conversationViewModel::pickFile,
+                            onClearFile = conversationViewModel::clearPendingFile,
+                            onDownloadAttachment = conversationViewModel::downloadAttachment,
+                            onOpenTask = onOpenTask,
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            conversationKey = "PROJECT:${project.id}",
+                            participants = chat?.members.orEmpty(),
+                            forwardTargets = conversationState.items,
+                            pinnedMessages = chat?.pinnedMessages.orEmpty(),
+                            viewModel = conversationViewModel
+                        )
+                    }
                 }
                 ProjectTab.STAGES,
                 ProjectTab.RISKS,
@@ -448,7 +454,7 @@ private fun ProjectPassportStrip(
 ) {
     val ownerName = project.members.find { it.userId == project.ownerId }?.fullName
         ?: users.find { it.id == project.ownerId }?.fullName
-        ?: "ID ${project.ownerId}"
+        ?: "Руководитель"
     val startStr = org.example.project.ui.theme.ErpFormat.dateRu(project.plannedStartAt)
     val endStr = org.example.project.ui.theme.ErpFormat.dateRu(project.plannedEndAt)
     val datesStr = if (startStr == "—" && endStr == "—") "Сроки не заданы" else "$startStr · $endStr"
@@ -973,7 +979,7 @@ private fun AddMemberSelector(
 @Composable
 internal fun ownerName(project: ProjectDto): String {
     val owner = project.members.find { it.userId == project.ownerId }
-    return owner?.fullName ?: "ID ${project.ownerId}"
+    return owner?.fullName ?: "Руководитель"
 }
 
 /**
@@ -1082,7 +1088,7 @@ private fun ProjectNextActionBanner(
         border = BorderStroke(1.dp, action.accent.copy(alpha = 0.28f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {

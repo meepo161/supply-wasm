@@ -10,6 +10,7 @@ import org.example.project.dto.*
 import org.example.project.exception.ValidationException
 import org.example.project.plugins.RequireAuthPlugin
 import org.example.project.plugins.currentUser
+import org.example.project.realtime.respondCommand
 import org.example.project.service.SupplierService
 
 // Ответы команд возвращаются сохранённым JSON-телом (идемпотентный повтор),
@@ -39,7 +40,7 @@ fun Route.supplierRoutes(supplierService: SupplierService) {
         post {
             val request = call.receive<CreateSupplierRequest>()
             val result = supplierService.createSupplier(request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         get("/{id}") {
@@ -63,7 +64,7 @@ fun Route.supplierRoutes(supplierService: SupplierService) {
                 ?: throw ValidationException("Invalid supplier id")
             val request = call.receive<SupplierVerificationRequest>()
             val result = supplierService.verifySupplier(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/archive") {
@@ -207,7 +208,7 @@ fun Route.supplierRoutes(supplierService: SupplierService) {
         post {
             val request = call.receive<CreateSupplierOfferRequest>()
             val result = supplierService.createOffer(request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         get("/{id}") {
@@ -231,7 +232,7 @@ fun Route.supplierRoutes(supplierService: SupplierService) {
                 ?: throw ValidationException("Invalid offer id")
             val request = call.receive<SupplierOfferStatusRequest>()
             val result = supplierService.changeOfferStatus(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/select") {
@@ -239,7 +240,7 @@ fun Route.supplierRoutes(supplierService: SupplierService) {
                 ?: throw ValidationException("Invalid offer id")
             val request = call.receive<SelectSupplierOfferRequest>()
             val result = supplierService.selectOffer(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/clear-selection") {

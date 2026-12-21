@@ -1,5 +1,6 @@
 package org.example.project.ui.wms
 
+import org.example.project.ui.theme.ErpFormRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -251,7 +252,7 @@ internal fun CreateTransferDialog(
                 color = MaterialTheme.colorScheme.error
             )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             WarehouseDropdown(
                 warehouses = warehouses,
                 selected = warehouses.find { it.id == form.fromWarehouseId },
@@ -273,7 +274,7 @@ internal fun CreateTransferDialog(
         } else {
             locationsTo
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             WarehouseDropdown(
                 warehouses = warehouses,
                 selected = warehouses.find { it.id == form.toWarehouseId },
@@ -290,7 +291,7 @@ internal fun CreateTransferDialog(
                 modifier = Modifier.weight(1f)
             )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             NomenclatureDropdown(
                 items = nomenclature,
                 selected = nomenclature.find { it.id == form.nomenclatureId },

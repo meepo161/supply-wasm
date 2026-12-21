@@ -28,7 +28,7 @@ class ErpEventsClient(private val client: HttpClient) {
         while (true) {
             var policyClosed = false
             try {
-                client.webSocket(urlString = "/api/erp-events/ws") {
+                client.webSocket(urlString = ApiServer.socketUrl + "/api/erp-events/ws") {
                     backoffMs = 1_500L
                     for (frame in incoming) {
                         when (frame) {

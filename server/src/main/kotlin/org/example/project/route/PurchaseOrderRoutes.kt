@@ -10,6 +10,7 @@ import org.example.project.dto.*
 import org.example.project.exception.ValidationException
 import org.example.project.plugins.RequireAuthPlugin
 import org.example.project.plugins.currentUser
+import org.example.project.realtime.respondCommand
 import org.example.project.service.PurchaseOrderService
 
 private val optionalBodyJson = Json { ignoreUnknownKeys = true }
@@ -39,7 +40,7 @@ fun Route.purchaseOrderRoutes(purchaseOrderService: PurchaseOrderService) {
         post {
             val request = call.receive<CreatePurchaseOrderRequest>()
             val result = purchaseOrderService.createOrder(request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         get("/{id}") {
@@ -66,7 +67,7 @@ fun Route.purchaseOrderRoutes(purchaseOrderService: PurchaseOrderService) {
                 ?: throw ValidationException("Invalid purchase order id")
             val request = call.receive<PurchaseOrderActionRequest>()
             val result = purchaseOrderService.submitForApproval(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/approve") {
@@ -74,7 +75,7 @@ fun Route.purchaseOrderRoutes(purchaseOrderService: PurchaseOrderService) {
                 ?: throw ValidationException("Invalid purchase order id")
             val request = call.receive<PurchaseOrderActionRequest>()
             val result = purchaseOrderService.approve(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/send") {
@@ -82,7 +83,7 @@ fun Route.purchaseOrderRoutes(purchaseOrderService: PurchaseOrderService) {
                 ?: throw ValidationException("Invalid purchase order id")
             val request = call.receive<PurchaseOrderActionRequest>()
             val result = purchaseOrderService.send(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/close") {
@@ -90,7 +91,7 @@ fun Route.purchaseOrderRoutes(purchaseOrderService: PurchaseOrderService) {
                 ?: throw ValidationException("Invalid purchase order id")
             val request = call.receive<PurchaseOrderActionRequest>()
             val result = purchaseOrderService.close(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/cancel") {
@@ -98,7 +99,7 @@ fun Route.purchaseOrderRoutes(purchaseOrderService: PurchaseOrderService) {
                 ?: throw ValidationException("Invalid purchase order id")
             val request = call.receive<CancelPurchaseOrderRequest>()
             val result = purchaseOrderService.cancel(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/mark-paid") {
@@ -142,7 +143,7 @@ fun Route.purchaseOrderRoutes(purchaseOrderService: PurchaseOrderService) {
                 ?: throw ValidationException("Invalid purchase order id")
             val request = call.receive<CreatePurchaseDeliveryRequest>()
             val result = purchaseOrderService.registerDelivery(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
     }
 
@@ -161,7 +162,7 @@ fun Route.purchaseOrderRoutes(purchaseOrderService: PurchaseOrderService) {
                 ?: throw ValidationException("Invalid delivery id")
             val request = call.receive<CancelPurchaseDeliveryRequest>()
             val result = purchaseOrderService.cancelDelivery(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
     }
 }

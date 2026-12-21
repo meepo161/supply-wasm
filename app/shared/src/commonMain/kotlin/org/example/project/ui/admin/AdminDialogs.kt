@@ -1,5 +1,6 @@
 package org.example.project.ui.admin
 
+import org.example.project.ui.theme.ErpFormRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,7 +53,7 @@ fun CreateUserDialog(
         onDismiss = onDismiss
     ) {
         error?.let { ErrorMessageCard(error = it) }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             OutlinedTextField(
                 value = form.login,
                 onValueChange = { onFormChange(form.copy(login = it)) },
@@ -69,7 +70,7 @@ fun CreateUserDialog(
                 modifier = Modifier.weight(1f)
             )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             OutlinedTextField(
                 value = form.fullName,
                 onValueChange = { onFormChange(form.copy(fullName = it)) },
@@ -126,7 +127,7 @@ fun EditUserDialog(
         onDismiss = onDismiss
     ) {
         error?.let { ErrorMessageCard(error = it) }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             OutlinedTextField(
                 value = form.fullName,
                 onValueChange = { onFormChange(form.copy(fullName = it)) },
@@ -239,7 +240,7 @@ fun DepartmentDialog(
     ) {
         error?.let { ErrorMessageCard(error = it) }
         if (!isEdit) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ErpFormRow {
                 OutlinedTextField(
                     value = form.code,
                     onValueChange = { onFormChange(form.copy(code = it)) },
@@ -301,7 +302,7 @@ fun CreateRoleDialog(
         onDismiss = onDismiss
     ) {
         error?.let { ErrorMessageCard(error = it) }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             OutlinedTextField(
                 value = form.code,
                 onValueChange = { onFormChange(form.copy(code = it)) },

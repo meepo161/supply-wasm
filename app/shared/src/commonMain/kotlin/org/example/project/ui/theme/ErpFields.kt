@@ -4,45 +4,37 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 
-private val ErpFieldShape = RoundedCornerShape(6.dp)
+private val ErpFieldShape = RoundedCornerShape(8.dp)
 
-/**
- * Централизованные цвета полей ввода, поиска и выпадающих списков.
- *
- * - Редактируемое поле имеет собственную мягкую заливку (`#F1F5FA` в светлой теме) и
- *   чёткую рамку (`#94A3B8`), поэтому хорошо выделяется даже на белой карточке.
- * - При фокусе заливка становится чистой, а рамка подсвечивается акцентом.
- * - Поле только для чтения (`readOnlyDisplay = true` или `enabled = false`) имеет
- *   приглушённую заливку и рамку без фокусной обводки.
- */
+/** Поверхность формы, акцент при фокусе и отдельный фон для чтения. */
 @Composable
 fun erpTextFieldColors(
     readOnlyDisplay: Boolean = false
 ): TextFieldColors {
     val scheme = MaterialTheme.colorScheme
     val palette = LocalBrandPalette.current
-    val editableFill = if (palette.isDark) scheme.surfaceContainer else Color(0xFFF1F5FA)
-    val focusedFill = if (palette.isDark) scheme.surfaceContainerHigh else Color(0xFFFFFFFF)
-    val readonlyFill = if (palette.isDark) scheme.surfaceContainerLowest else Color(0xFFE3E9F2)
+    val editableFill = if (palette.isDark) scheme.surfaceContainer else scheme.surface
+    val focusedFill = if (palette.isDark) scheme.surfaceContainerHigh else scheme.surface
+    val readonlyFill = if (palette.isDark) scheme.surfaceContainerLowest else scheme.surfaceContainerLow
     return OutlinedTextFieldDefaults.colors(
         focusedContainerColor = if (readOnlyDisplay) readonlyFill else focusedFill,
         unfocusedContainerColor = if (readOnlyDisplay) readonlyFill else editableFill,
         disabledContainerColor = readonlyFill,
+        errorContainerColor = editableFill,
+        errorBorderColor = scheme.error,
         focusedBorderColor = if (readOnlyDisplay) scheme.outlineVariant else scheme.primary,
-        unfocusedBorderColor = if (readOnlyDisplay) scheme.outlineVariant else scheme.outline,
+        unfocusedBorderColor = if (readOnlyDisplay) scheme.outlineVariant else scheme.outline.copy(alpha = 0.72f),
         disabledBorderColor = scheme.outlineVariant,
         focusedLabelColor = if (readOnlyDisplay) scheme.onSurfaceVariant else scheme.primary,
         unfocusedLabelColor = scheme.onSurfaceVariant,
@@ -50,8 +42,8 @@ fun erpTextFieldColors(
         focusedTextColor = if (readOnlyDisplay) scheme.onSurfaceVariant else scheme.onSurface,
         unfocusedTextColor = if (readOnlyDisplay) scheme.onSurfaceVariant else scheme.onSurface,
         disabledTextColor = scheme.onSurfaceVariant.copy(alpha = 0.85f),
-        focusedPlaceholderColor = scheme.onSurfaceVariant.copy(alpha = 0.75f),
-        unfocusedPlaceholderColor = scheme.onSurfaceVariant.copy(alpha = 0.75f)
+        focusedPlaceholderColor = scheme.onSurfaceVariant,
+        unfocusedPlaceholderColor = scheme.onSurfaceVariant
     )
 }
 
@@ -68,7 +60,7 @@ fun OutlinedTextField(
     enabled: Boolean = true,
     readOnly: Boolean = false,
     readOnlyDisplay: Boolean = false,
-    textStyle: TextStyle = LocalTextStyle.current,
+    textStyle: TextStyle = MaterialTheme.typography.bodyMedium,
     label: @Composable (() -> Unit)? = null,
     placeholder: @Composable (() -> Unit)? = null,
     leadingIcon: @Composable (() -> Unit)? = null,
@@ -120,7 +112,7 @@ fun OutlinedTextField(
     enabled: Boolean = true,
     readOnly: Boolean = false,
     readOnlyDisplay: Boolean = false,
-    textStyle: TextStyle = LocalTextStyle.current,
+    textStyle: TextStyle = MaterialTheme.typography.bodyMedium,
     label: @Composable (() -> Unit)? = null,
     placeholder: @Composable (() -> Unit)? = null,
     leadingIcon: @Composable (() -> Unit)? = null,

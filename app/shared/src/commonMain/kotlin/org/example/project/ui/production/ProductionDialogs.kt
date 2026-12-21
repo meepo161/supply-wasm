@@ -65,13 +65,14 @@ private fun CreateOrderDialog(state: ProductionUiState, viewModel: ProductionVie
         confirmText = "Создать",
         onConfirm = viewModel::createOrder,
         confirmEnabled = !state.isActionRunning && state.models.isNotEmpty(),
+        scrollToTopKey = state.operationError,
         width = 620.dp
     ) {
+        state.operationError?.let { ErrorMessageCard(error = it) }
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            state.operationError?.let { ErrorMessageCard(error = it) }
             if (state.modelsAccessDenied) {
                 Text(
                     text = "Справочник изделий недоступен (нужно право bom:read_any). Обратитесь к администратору.",
@@ -583,6 +584,8 @@ private fun InstanceDetailDialog(
                         compact = true
                     )
                 }
+            } else if (state.operationError == null) {
+                Text("Паспорт изделия недоступен. Закройте окно и откройте его снова.")
             }
         }
     }

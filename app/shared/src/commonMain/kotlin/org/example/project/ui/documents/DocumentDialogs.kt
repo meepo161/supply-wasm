@@ -1,5 +1,6 @@
 package org.example.project.ui.documents
 
+import org.example.project.ui.theme.ErpFormRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,7 +48,7 @@ fun CreateDocumentDialog(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             DocumentTypeDropdown(
                 selected = form.docType,
                 onSelect = { onFormChange(form.copy(docType = it)) },
@@ -59,7 +60,7 @@ fun CreateDocumentDialog(
                 modifier = Modifier.weight(1f)
             )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             if (canAssignOwner && users.isNotEmpty()) {
                 UserDropdown(
                     users = users,
@@ -136,7 +137,7 @@ fun EditDocumentDialog(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             ConfidentialityDropdown(
                 selected = form.confidentiality,
                 onSelect = { onFormChange(form.copy(confidentiality = it)) },

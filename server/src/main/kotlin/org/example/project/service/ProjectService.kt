@@ -232,6 +232,10 @@ class ProjectService(
             throw NotFoundException("project_member", userId)
         }
         return dsl.transactionResult(org.jooq.TransactionalCallable {
+            val locked = projectRepository.lockById(id) ?: throw NotFoundException("project", id)
+            if (locked.status !in setOf("CLOSED", "CANCELLED") &&
+                dsl.fetchOne("select 1 from contract_schedules where project_id=? and lead_id=?", id, userId) != null)
+                throw org.example.project.exception.ConflictException("Сначала назначьте другого ведущего договора")
             projectRepository.removeMember(id, userId)
             auditService.log(
                 currentUser.userId,

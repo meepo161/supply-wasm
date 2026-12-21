@@ -26,7 +26,7 @@ class WmsTransferService(
 
     // Ответ команды: тело хранится в wms_idempotency_keys и при повторе
     // возвращается без повторного выполнения операции.
-    data class CommandResponse(val status: HttpStatusCode, val body: String)
+    data class CommandResponse(val status: HttpStatusCode, val body: String, val replayed: Boolean = false)
 
     fun create(request: CreateTransferRequest, currentUser: CurrentUser): CommandResponse {
         currentUser.requirePermission("wms", "post")
@@ -432,7 +432,8 @@ class WmsTransferService(
                     }
                     return@TransactionalCallable CommandResponse(
                         HttpStatusCode.fromValue(existing.responseStatus),
-                        existing.responseBody
+                        existing.responseBody,
+                        replayed = true
                     )
                 }
                 val dto = work()
@@ -449,7 +450,7 @@ class WmsTransferService(
             if (e.sqlState() == "23505" && e.message?.contains("uq_wms_idempotency") == true) {
                 val existing = transferRepository.findIdempotency(currentUser.userId, operation, idempotencyKey)
                 if (existing != null && matches(existing.requestHash, existing.transferId)) {
-                    return CommandResponse(HttpStatusCode.fromValue(existing.responseStatus), existing.responseBody)
+                    return CommandResponse(HttpStatusCode.fromValue(existing.responseStatus), existing.responseBody, replayed = true)
                 }
                 throw ConflictException("Idempotency key was already used with a different request")
             }

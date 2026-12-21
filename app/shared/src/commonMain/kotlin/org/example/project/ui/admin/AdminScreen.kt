@@ -98,6 +98,7 @@ fun AdminScreen(
                 AdminTab.DEPARTMENTS -> DepartmentsTab(state, viewModel)
                 AdminTab.ROLES -> RolesTab(state, viewModel)
                 AdminTab.AUDIT -> AuditTab(state, viewModel)
+                AdminTab.ASSISTANT -> AssistantSettingsTab()
             }
         }
     }
@@ -172,12 +173,9 @@ private fun UsersTab(state: AdminUiState, viewModel: AdminViewModel) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (viewModel.can("users", "create")) {
-                GradientButton(
-                    text = "Новый пользователь",
-                    onClick = { viewModel.showDialog(AdminDialog.CreateUser) },
-                    gradient = Gradients.Aurora,
-                    compact = true
-                )
+                Button(onClick = { viewModel.showDialog(AdminDialog.CreateUser) }) {
+                    Text("Новый пользователь")
+                }
             }
         }
         if (state.users.isEmpty()) {

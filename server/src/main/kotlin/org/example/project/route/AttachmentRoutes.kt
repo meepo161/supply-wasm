@@ -69,6 +69,20 @@ fun Route.attachmentRoutes(attachmentService: AttachmentService) {
             }
         }
 
+        route("/contract-points/{id}/attachments") {
+            install(RequireAuthPlugin) {}
+            get {
+                call.respond(ApiResponse.success(attachmentService.list(
+                    AttachmentEntityType.CONTRACT_REPORT, call.longParamOrThrow("id"), call.currentUser()
+                )))
+            }
+            post {
+                val report = uploadFromMultipart(attachmentService, AttachmentEntityType.CONTRACT_REPORT,
+                    call.longParamOrThrow("id"))
+                call.respond(HttpStatusCode.Created, ApiResponse.success(report))
+            }
+        }
+
         route("/attachments") {
             install(RequireAuthPlugin) {}
 

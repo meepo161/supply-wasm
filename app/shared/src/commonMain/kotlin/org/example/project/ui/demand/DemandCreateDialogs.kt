@@ -1,5 +1,6 @@
 package org.example.project.ui.demand
 
+import org.example.project.ui.theme.ErpFormRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -82,7 +83,7 @@ fun CreateDemandDialog(
         onDismiss = onDismiss
     ) {
         error?.let { ErrorMessageCard(error = it) }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             DemandSourceTypeDropdown(
                 selected = form.sourceType,
                 onSelect = onSourceTypeChange,

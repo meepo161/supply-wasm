@@ -217,6 +217,7 @@ private fun testViewModel(
     val users = object : org.example.project.data.UserRepository {
         override suspend fun list() = org.example.project.data.ApiResult.Success(emptyList<UserDto>())
         override suspend fun listOptions() = org.example.project.data.ApiResult.Success(emptyList<UserOptionDto>())
+        override suspend fun updateOwnProfile(request: org.example.project.dto.UpdateOwnProfileRequest) = error("unused")
     }
     return org.example.project.ui.conversations.ConversationViewModel(
         repository,

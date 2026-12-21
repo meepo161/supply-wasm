@@ -38,8 +38,6 @@ interface BomRepository {
     suspend fun deleteLine(revisionId: Long, lineId: Long): ApiResult<Unit>
 
     suspend fun explodeRevision(id: Long, request: BomExplodeRequest): ApiResult<BomExplodeReportDto>
-    suspend fun diffRevisions(id: Long, otherId: Long): ApiResult<BomRevisionDiffDto> =
-        ApiResult.Error(org.example.project.dto.ApiError("NOT_IMPLEMENTED", "Not implemented"))
-    suspend fun whereUsed(nomenclatureId: Long): ApiResult<List<BomWhereUsedItemDto>> =
-        ApiResult.Error(org.example.project.dto.ApiError("NOT_IMPLEMENTED", "Not implemented"))
+    suspend fun diffRevisions(id: Long, otherId: Long): ApiResult<BomRevisionDiffDto>
+    suspend fun whereUsed(nomenclatureId: Long): ApiResult<List<BomWhereUsedItemDto>>
 }

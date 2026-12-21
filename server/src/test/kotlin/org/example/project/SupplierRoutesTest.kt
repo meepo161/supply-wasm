@@ -40,6 +40,57 @@ class SupplierRoutesTest {
     }
 
     @Test
+    fun `manage without read cannot create a claim before returning forbidden`() = testApp {
+        val admin = jsonClient()
+        createUserWithRole(admin, "manager", "password", "Manager User",
+            listOf(CreatePermissionRequest("suppliers", "manage")))
+        val manager = loginClient("manager", "password")
+        val supplierId = createSupplier(admin, "ООО Претензия", "7707083893").supplier.id
+        val path = "/api/supplier-claims"
+        val response = manager.post(path) {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(CreateSupplierClaimRequest(supplierId, claimType = SupplierClaimType.DEFECT, description = "Брак")))
+        }
+        assertEquals(HttpStatusCode.Forbidden, response.status)
+        assertTrue(admin.get(path).bodyAs<ApiResponse<List<SupplierClaimDto>>>().data!!.isEmpty())
+    }
+
+    @Test
+    fun `invalid claim filters do not silently return all claims`() = testApp {
+        val admin = jsonClient()
+        createUserWithRole(admin, "admin", "admin123", "Admin User", emptyList())
+        for (filter in listOf("supplierId=bad", "purchaseOrderId=", "supplierId=0", "purchaseOrderId=-1", "status=INVALID")) {
+            val response = admin.get("/api/supplier-claims?$filter")
+            assertEquals(HttpStatusCode.BadRequest, response.status, filter)
+        }
+    }
+
+    @Test
+    fun `supplier claim lifecycle enforces version and filtered reads`() = testApp {
+        val admin = jsonClient()
+        createUserWithRole(admin, "admin", "admin123", "Admin User", emptyList())
+        val supplierId = createSupplier(admin, "ООО Претензия", "7707083893").supplier.id
+        val path = "/api/supplier-claims"
+        val response = admin.post(path) {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(CreateSupplierClaimRequest(supplierId, claimType = SupplierClaimType.DEFECT, description = "Брак")))
+        }
+        assertEquals(HttpStatusCode.Created, response.status, response.bodyAsText())
+        val claim = response.bodyAs<ApiResponse<SupplierClaimDto>>().data!!
+        assertEquals(SupplierClaimStatus.OPEN, claim.status)
+        suspend fun send() = admin.post("$path/${claim.id}/transition") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(TransitionSupplierClaimRequest(SupplierClaimStatus.SENT, version = claim.version)))
+        }
+        assertEquals(HttpStatusCode.OK, send().status)
+        assertEquals(HttpStatusCode.Conflict, send().status)
+        val sent = admin.get("$path?supplierId=$supplierId&status=SENT").bodyAs<ApiResponse<List<SupplierClaimDto>>>().data!!
+        assertEquals(claim.id, sent.single().id)
+        assertEquals(SupplierClaimStatus.SENT, sent.single().status)
+        assertEquals(HttpStatusCode.OK, admin.get("$path/${claim.id}").status)
+    }
+
+    @Test
     fun `demand two offers comparison and initiator selection`() = testApp {
         val admin = jsonClient()
         createUserWithRole(admin, "admin", "admin123", "Admin User", emptyList())

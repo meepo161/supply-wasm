@@ -116,7 +116,7 @@ fun TaskCreateDialog(
             }
             if (users.isEmpty()) {
                 Text(
-                    text = "Справочник пользователей недоступен, исполнителя выбрать нельзя.",
+                    text = "Справочник пользователей недоступен — задача будет назначена на вас.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

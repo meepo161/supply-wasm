@@ -1,5 +1,8 @@
 package org.example.project.ui.tasks
 
+import org.example.project.ui.theme.ErpTab
+import org.example.project.ui.theme.ErpFilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -168,17 +171,9 @@ fun TaskListScreen(
             )
         }
 
-        // Единая компактная панель фильтров с переносом (статус + область + мои + просрочены + сбросить)
-        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-        androidx.compose.foundation.layout.FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             TaskStatusFilter.entries.forEach { item ->
-                FilterPill(
+                ErpTab(
                     label = item.label,
                     count = if (item.statuses.isEmpty()) tasks.size
                     else tasks.count { it.status in item.statuses },
@@ -186,28 +181,31 @@ fun TaskListScreen(
                     onClick = { statusFilter = item }
                 )
             }
-            Spacer(Modifier.width(6.dp))
-            TaskAreaFilter.entries.filter { it != TaskAreaFilter.ALL }.forEach { item ->
-                FilterPill(
-                    label = item.label,
-                    count = tasks.filterByArea(item).size,
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TaskAreaFilter.entries.forEach { item ->
+                ErpFilterChip(
                     selected = areaFilter == item,
-                    onClick = { areaFilter = if (areaFilter == item) TaskAreaFilter.ALL else item }
+                    onClick = { areaFilter = item },
+                    label = { Text(if (item == TaskAreaFilter.ALL) item.label else "${item.label} · ${tasks.filterByArea(item).size}") }
                 )
             }
             if (currentUserId != null) {
-                FilterPill(
-                    label = "Мои",
-                    count = tasks.filterMine(currentUserId).size,
+                ErpFilterChip(
                     selected = mineOnly,
-                    onClick = { mineOnly = !mineOnly }
+                    onClick = { mineOnly = !mineOnly },
+                    label = { Text("Мои · ${tasks.filterMine(currentUserId).size}") }
                 )
             }
-            FilterPill(
-                label = "Просрочены",
-                count = overdueCount,
+            ErpFilterChip(
                 selected = overdueOnly,
-                onClick = { overdueOnly = !overdueOnly }
+                onClick = { overdueOnly = !overdueOnly },
+                label = { Text("Просрочены · $overdueCount") }
             )
             if (statusFilter != TaskStatusFilter.ALL || areaFilter != TaskAreaFilter.ALL || mineOnly || overdueOnly || query.isNotBlank()) {
                 SoftButton(
@@ -268,55 +266,6 @@ fun TaskListScreen(
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FilterPill(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(6.dp)
-    Box(
-        modifier = Modifier
-            .heightIn(min = 36.dp)
-            .clip(shape)
-            .background(
-                when {
-                    selected -> scheme.primary
-                    hovered -> scheme.surfaceContainerHigh
-                    else -> scheme.surface
-                }
-            )
-            .border(1.dp, if (selected) scheme.primary else scheme.outline, shape)
-            .erpInteractive(interaction, shape, focusColor = scheme.onBackground)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) scheme.onPrimary else scheme.onSurface
-            )
-            Spacer(Modifier.width(7.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(
-                        if (selected) Color.White.copy(alpha = 0.22f)
-                        else scheme.onSurfaceVariant.copy(alpha = 0.10f)
-                    )
-                    .padding(horizontal = 6.dp, vertical = 1.dp)
-            ) {
-                Text(
-                    text = count.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) scheme.onPrimary else scheme.onSurfaceVariant
-                )
             }
         }
     }

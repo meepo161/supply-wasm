@@ -2,6 +2,7 @@
 
 package org.example.project.ui.documents
 
+import org.example.project.ui.theme.ErpFormRow
 import org.example.project.ui.userText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -186,13 +187,19 @@ private fun DocumentListPage(
                     onDismiss = { showTemplates = false }
                 ) {
                     tplError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    templates.forEach { t ->
-
-                        Text("${t.code} · ${t.name} (${t.docType})", style = MaterialTheme.typography.bodySmall)
-
+                    if (templates.isEmpty()) {
+                        Text(
+                            "Шаблонов документов пока нет. Заполните код и название ниже, чтобы создать первый.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        templates.forEach { t ->
+                            Text("${t.code} · ${t.name} (${t.docType})", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                     HorizontalDivider()
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ErpFormRow {
                         org.example.project.ui.theme.ErpTextField(
                             value = tplCode,
                             onValueChange = { tplCode = it },
@@ -525,7 +532,7 @@ private fun DetailRow(label: String, value: String, modifier: Modifier = Modifie
 }
 
 private fun userName(state: DocumentUiState, userId: Long): String =
-    state.users.find { it.id == userId }?.fullName ?: "ID $userId"
+    state.users.find { it.id == userId }?.fullName ?: "Сотрудник"
 
 private fun formatSize(sizeBytes: Long): String = when {
     sizeBytes >= 1024 * 1024 -> "${sizeBytes / (1024 * 1024)} МБ"

@@ -147,7 +147,7 @@ private fun AttachmentRow(
             Text(
                 text = listOfNotNull(
                     formatSize(attachment.sizeBytes),
-                    attachment.uploadedByName ?: "ID ${attachment.uploadedBy}",
+                    attachment.uploadedByName ?: "Сотрудник",
                     attachment.uploadedAt.toShortDateTime()
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,

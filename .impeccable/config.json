@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "app/webApp/src/webMain/resources/index.html"
+        ],
+        "createdAt": "2026-12-18T20:15:17.425Z",
+        "reason": "Indeterminate Wasm splash loading bar, disabled under prefers-reduced-motion"
+      }
+    ]
+  }
+}

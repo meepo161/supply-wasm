@@ -55,7 +55,42 @@ class ApplicationTest {
     }
 
     @Test
-    fun `emergency admin credentials restore an active database administrator`() = testApp {
+    fun `remember me sets persistent cookie max-age while default is session cookie`() = testApp {
+        val client = jsonClient()
+        assertEquals(
+            HttpStatusCode.Created,
+            client.post("/api/admin/bootstrap") {
+                contentType(ContentType.Application.Json)
+                setBody(stringify(BootstrapRequest("admin", "admin123", "Admin User")))
+            }.status
+        )
+
+        val shortLogin = client.post("/api/auth/login") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(LoginRequest("admin", "admin123", rememberMe = false)))
+        }
+        assertEquals(HttpStatusCode.OK, shortLogin.status)
+        val shortCookieHeader = shortLogin.headers.getAll(HttpHeaders.SetCookie)?.joinToString(";") ?: ""
+        assertFalse(
+            shortCookieHeader.contains("Max-Age=", ignoreCase = true),
+            "Expected session cookie without Max-Age when rememberMe=false, got: $shortCookieHeader"
+        )
+
+        val rememberedLogin = client.post("/api/auth/login") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(LoginRequest("admin", "admin123", rememberMe = true)))
+        }
+        assertEquals(HttpStatusCode.OK, rememberedLogin.status)
+        val rememberedCookieHeader = rememberedLogin.headers.getAll(HttpHeaders.SetCookie)?.joinToString(";") ?: ""
+        assertTrue(
+            rememberedCookieHeader.contains("Max-Age=2592000", ignoreCase = true),
+            "Expected 30-day persistent cookie Max-Age=2592000 when rememberMe=true, got: $rememberedCookieHeader"
+        )
+        assertEquals(HttpStatusCode.OK, client.get("/api/auth/me").status)
+    }
+
+    @Test
+    fun `login cannot provision a privileged account`() = testApp {
         val client = jsonClient()
 
         val loginResponse = client.post("/api/auth/login") {
@@ -63,16 +98,10 @@ class ApplicationTest {
             setBody(stringify(LoginRequest("admin", "avem2416")))
         }
 
-        assertEquals(HttpStatusCode.OK, loginResponse.status)
-        val loginBody = loginResponse.bodyAs<ApiResponse<LoginResponse>>()
-        assertEquals("admin", loginBody.data!!.user.login)
-        assertTrue(loginBody.data!!.user.permissions.contains("*:*"))
-
-        val meResponse = client.get("/api/auth/me")
-        assertEquals(HttpStatusCode.OK, meResponse.status)
-        val meBody = meResponse.bodyAs<ApiResponse<MeResponse>>()
-        assertEquals("admin", meBody.data!!.user.login)
-        assertTrue(meBody.data!!.user.permissions.contains("*:*"))
+        assertEquals(HttpStatusCode.Unauthorized, loginResponse.status)
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/api/auth/me").status)
+        val status = client.get("/api/admin/bootstrap-status")
+        assertTrue(status.bodyAs<ApiResponse<BootstrapStatusDto>>().data!!.required)
     }
 
     @Test

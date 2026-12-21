@@ -696,7 +696,7 @@ private fun ClaimsPane(state: SupplierUiState, viewModel: SupplierViewModel) {
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(state.claims.size) { index ->
+                items(state.claims.size, key = { state.claims[it].id }) { index ->
                     val claim = state.claims[index]
                     GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

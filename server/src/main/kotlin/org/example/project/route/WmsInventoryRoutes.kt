@@ -9,6 +9,7 @@ import org.example.project.dto.*
 import org.example.project.exception.ValidationException
 import org.example.project.plugins.RequireAuthPlugin
 import org.example.project.plugins.currentUser
+import org.example.project.realtime.respondCommand
 import org.example.project.service.WmsInventoryService
 
 // Ответы команд возвращаются как сохранённое JSON-тело (idempotency replay),
@@ -20,7 +21,7 @@ fun Route.wmsInventoryRoutes(wmsInventoryService: WmsInventoryService) {
         post {
             val request = call.receive<CreateInventoryRequest>()
             val result = wmsInventoryService.create(request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         get {
@@ -51,7 +52,7 @@ fun Route.wmsInventoryRoutes(wmsInventoryService: WmsInventoryService) {
                 ?: throw ValidationException("Invalid inventory id")
             val request = call.receive<InventoryActionRequest>()
             val result = wmsInventoryService.book(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/counts") {
@@ -59,7 +60,7 @@ fun Route.wmsInventoryRoutes(wmsInventoryService: WmsInventoryService) {
                 ?: throw ValidationException("Invalid inventory id")
             val request = call.receive<SubmitInventoryCountsRequest>()
             val result = wmsInventoryService.submitCounts(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/approve") {
@@ -67,7 +68,7 @@ fun Route.wmsInventoryRoutes(wmsInventoryService: WmsInventoryService) {
                 ?: throw ValidationException("Invalid inventory id")
             val request = call.receive<InventoryActionRequest>()
             val result = wmsInventoryService.approve(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/post") {
@@ -75,7 +76,7 @@ fun Route.wmsInventoryRoutes(wmsInventoryService: WmsInventoryService) {
                 ?: throw ValidationException("Invalid inventory id")
             val request = call.receive<InventoryActionRequest>()
             val result = wmsInventoryService.post(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/pause") {
@@ -83,7 +84,7 @@ fun Route.wmsInventoryRoutes(wmsInventoryService: WmsInventoryService) {
                 ?: throw ValidationException("Invalid inventory id")
             val request = call.receive<InventoryActionRequest>()
             val result = wmsInventoryService.pause(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/resume") {
@@ -91,7 +92,7 @@ fun Route.wmsInventoryRoutes(wmsInventoryService: WmsInventoryService) {
                 ?: throw ValidationException("Invalid inventory id")
             val request = call.receive<InventoryActionRequest>()
             val result = wmsInventoryService.resume(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/cancel") {
@@ -99,7 +100,7 @@ fun Route.wmsInventoryRoutes(wmsInventoryService: WmsInventoryService) {
                 ?: throw ValidationException("Invalid inventory id")
             val request = call.receive<CancelInventoryRequest>()
             val result = wmsInventoryService.cancel(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
     }
 }

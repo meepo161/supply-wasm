@@ -125,6 +125,23 @@ class ConversationRealtimeMerger(
         messages = history.appendDistinctMessages(emptyList())
     }
 
+    fun updatePinnedMessages(pinnedMessageIds: Set<Long>) {
+        messages = messages.map { msg ->
+            val shouldBePinned = msg.id in pinnedMessageIds
+            if (msg.isPinned == shouldBePinned) msg else msg.copy(isPinned = shouldBePinned)
+        }
+    }
+
+    fun updateThreadReplyCount(rootMessageId: Long, count: Int) {
+        messages = messages.map { msg ->
+            if (msg.id == rootMessageId && msg.threadReplyCount != count) {
+                msg.copy(threadReplyCount = count)
+            } else {
+                msg
+            }
+        }
+    }
+
     fun apply(event: ConversationRealtimeEvent): Boolean {
         val eventId = event.eventId
         if (eventId != null && eventId <= lastEventId) return false

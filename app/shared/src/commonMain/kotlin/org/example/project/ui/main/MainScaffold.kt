@@ -1,5 +1,8 @@
 package org.example.project.ui.main
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
 import org.example.project.dto.hasPermission
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -52,7 +55,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -435,6 +440,10 @@ fun MainScaffold(
         conversationViewModel.openConversationById(conversationId)
         selected = NavigationDestination.CHAT
     }
+    val onOpenContract: (Long) -> Unit = { projectId ->
+        projectViewModel.requestContract(projectId)
+        selected = NavigationDestination.PROJECTS
+    }
     val onOpenProjectChat: (Long) -> Unit = { projectId ->
         projectViewModel.openProjectById(projectId)
         projectViewModel.selectDetailTab(ProjectTab.DISCUSSION)
@@ -585,7 +594,7 @@ fun MainScaffold(
                     onOpenNotifications = onOpenNotifications,
                     onOpenProfile = { selected = NavigationDestination.PROFILE },
                     searchViewModel = searchViewModel,
-                    showSearch = !isCompact,
+                    layout = HeaderLayout.forWidth(maxWidth.value.toInt()),
                     onOpenTask = onOpenTask,
                     onOpenProject = onOpenProject,
                     onOpenDocument = onOpenDocument,
@@ -636,6 +645,7 @@ fun MainScaffold(
             Row(
                 modifier = Modifier
                     .padding(padding)
+                    .padding(top = 12.dp)
                     .fillMaxSize()
             ) {
                 if (isWide) {
@@ -643,8 +653,6 @@ fun MainScaffold(
                         destinations = destinations,
                         selected = selected,
                         onSelect = { selected = it },
-                        user = user,
-                        onLogout = onLogout,
                         collapsed = sidebarCollapsed,
                         onToggleCollapse = { sidebarCollapsed = !sidebarCollapsed },
                         favorites = favoriteDestinations.filter { it in destinations }
@@ -679,6 +687,7 @@ fun MainScaffold(
                         onOpenTask = onOpenTask,
                         onOpenConversation = onOpenConversation,
                         onOpenProjectChat = onOpenProjectChat,
+                        onOpenContract = onOpenContract,
                         onOpenDemand = onOpenDemand,
                         onOpenPurchaseOrder = onOpenPurchaseOrder,
                         onOpenNotifications = onOpenNotifications,
@@ -738,6 +747,25 @@ private enum class QuickCreate { TASK, PROJECT }
 
 /* ------------------------------- Верхняя панель ------------------------------ */
 
+internal fun headerName(fullName: String): String {
+    val words = fullName.trim().split(' ').filter(String::isNotEmpty)
+    return if (words.size < 3) fullName.trim() else words.first() + " " +
+        words.drop(1).joinToString(" ") { it.take(1) + "." }
+}
+
+internal enum class HeaderLayout(val showTitle: Boolean, val showName: Boolean) {
+    COMPACT(false, false), TABLET(false, false), DESKTOP(true, false), WIDE(true, true);
+
+    companion object {
+        fun forWidth(widthDp: Int): HeaderLayout = when {
+            widthDp < 640 -> COMPACT
+            widthDp < 900 -> TABLET
+            widthDp < 1200 -> DESKTOP
+            else -> WIDE
+        }
+    }
+}
+
 @Composable
 private fun TopBar(
     destination: NavigationDestination,
@@ -749,7 +777,7 @@ private fun TopBar(
     onOpenNotifications: () -> Unit,
     onOpenProfile: () -> Unit,
     searchViewModel: SearchViewModel,
-    showSearch: Boolean,
+    layout: HeaderLayout,
     onOpenTask: (Long) -> Unit,
     onOpenProject: (Long) -> Unit,
     onOpenDocument: (Long) -> Unit,
@@ -761,18 +789,45 @@ private fun TopBar(
     onCreateTask: () -> Unit,
     onCreateProject: () -> Unit
 ) {
-    val palette = LocalBrandPalette.current
+    val scheme = MaterialTheme.colorScheme
+    val compact = layout == HeaderLayout.COMPACT
+    val searchFocus = remember { FocusRequester() }
+    var mobileSearch by remember(compact) { mutableStateOf(false) }
     val theme = LocalThemeController.current
     var menuExpanded by remember { mutableStateOf(false) }
     var userMenuExpanded by remember { mutableStateOf(false) }
     var quickActionsExpanded by remember { mutableStateOf(false) }
 
+    @Composable
+    fun SearchField(modifier: Modifier) {
+        GlobalSearchBox(
+            viewModel = searchViewModel,
+            onOpenTask = onOpenTask,
+            onOpenProject = onOpenProject,
+            onOpenDocument = onOpenDocument,
+            onOpenNomenclature = onOpenNomenclature,
+            focusRequester = searchFocus,
+            onClose = { mobileSearch = false },
+            modifier = modifier
+        )
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .background(scheme.surface)
+            .padding(horizontal = if (compact) 8.dp else 16.dp, vertical = if (compact) 6.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (mobileSearch) {
+            SearchField(Modifier.weight(1f))
+            LaunchedEffect(Unit) { searchFocus.requestFocus() }
+            RoundIconButton(ErpIconGlyph.Close, "Закрыть поиск") {
+                searchViewModel.clear()
+                mobileSearch = false
+            }
+            return@Row
+        }
         if (showMenu) {
             Box {
                 RoundIconButton(glyph = ErpIconGlyph.Menu, contentDescription = "Меню разделов") { menuExpanded = true }
@@ -791,56 +846,37 @@ private fun TopBar(
                     }
                 }
             }
-            Spacer(Modifier.width(12.dp))
         }
 
-        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            if (showSearch) {
-                Text(
-                    text = "ERP",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                        .clickable { onSelect(NavigationDestination.HOME) }
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                ErpIcon(
-                    glyph = ErpIconGlyph.ChevronRight,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.size(12.dp)
-                )
-                Spacer(Modifier.width(8.dp))
+        if (layout.showTitle) {
+            Row(
+                Modifier.width(if (destination.label.length > 14) 308.dp else 248.dp).padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RoundIconButton(ErpIconGlyph.Home, "На главную", tint = scheme.primary) {
+                    onSelect(NavigationDestination.HOME)
+                }
+                ErpIcon(ErpIconGlyph.ChevronRight, tint = scheme.outline, modifier = Modifier.size(14.dp))
                 Text(
                     text = destination.label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = scheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 8.dp).weight(1f, fill = false)
                 )
-                Spacer(Modifier.width(8.dp))
+                FavoriteAction(isFavorite, onToggleFavorite)
             }
-            RoundIconButton(
-                glyph = ErpIconGlyph.Star,
-                contentDescription = favoriteContentDescription(isFavorite),
-                tint = if (isFavorite) Brand.Amber else MaterialTheme.colorScheme.onSurfaceVariant,
-                onClick = onToggleFavorite
-            )
+        } else {
+            FavoriteAction(isFavorite, onToggleFavorite)
         }
-
-        if (showSearch) {
-            GlobalSearchBox(
-                viewModel = searchViewModel,
-                onOpenTask = onOpenTask,
-                onOpenProject = onOpenProject,
-                onOpenDocument = onOpenDocument,
-                onOpenNomenclature = onOpenNomenclature,
-                modifier = Modifier.padding(horizontal = 12.dp)
-            )
-            Spacer(Modifier.width(6.dp))
+        if (compact) {
+            Spacer(Modifier.weight(1f))
+            RoundIconButton(ErpIconGlyph.Search, "Поиск по системе") { mobileSearch = true }
+        } else {
+            Box(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                SearchField(Modifier.widthIn(max = 640.dp).fillMaxWidth())
+            }
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -849,17 +885,20 @@ private fun TopBar(
                     RoundIconButton(
                         glyph = ErpIconGlyph.Plus,
                         contentDescription = "Создать",
-                        label = if (showSearch) "Создать" else null,
+                        label = if (layout.showTitle) "Создать" else null,
                         onClick = { quickActionsExpanded = true }
                     )
                     // Только действия, которые создают запись; переходы по разделам — в меню навигации.
                     DropdownMenu(
                         expanded = quickActionsExpanded,
                         onDismissRequest = { quickActionsExpanded = false },
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = scheme.surface,
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier.widthIn(min = 200.dp)
                     ) {
                         if (NavigationDestination.TASKS in destinations) {
                             DropdownMenuItem(
+                                leadingIcon = { ErpIcon(ErpIconGlyph.Tasks, scheme.onSurfaceVariant, Modifier.size(18.dp)) },
                                 text = { Text("Новая задача") },
                                 onClick = {
                                     quickActionsExpanded = false
@@ -869,6 +908,7 @@ private fun TopBar(
                         }
                         if (NavigationDestination.PROJECTS in destinations) {
                             DropdownMenuItem(
+                                leadingIcon = { ErpIcon(ErpIconGlyph.Projects, scheme.onSurfaceVariant, Modifier.size(18.dp)) },
                                 text = { Text("Новый проект") },
                                 onClick = {
                                     quickActionsExpanded = false
@@ -879,35 +919,34 @@ private fun TopBar(
                     }
                 }
             }
-            Spacer(Modifier.width(8.dp))
-            if (onlineUsersCount > 0) {
-                org.example.project.ui.theme.PillBadge(
-                    text = "В сети: $onlineUsersCount",
-                    accent = Brand.Teal
-                )
-                Spacer(Modifier.width(8.dp))
+            if (layout.showName && onlineUsersCount > 0) {
+                Box(Modifier.padding(start = 16.dp, end = 6.dp).size(7.dp)
+                    .clip(RoundedCornerShape(50)).background(scheme.tertiary))
+                Text("В сети · $onlineUsersCount", style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant)
             }
+            Spacer(Modifier.width(if (compact) 0.dp else 8.dp))
             RoundIconButton(
                 glyph = ErpIconGlyph.Bell,
                 contentDescription = if (unreadNotifications > 0) "Уведомления, непрочитанных: $unreadNotifications" else "Уведомления",
                 badge = unreadNotifications,
                 onClick = onOpenNotifications
             )
-            Spacer(Modifier.width(8.dp))
             RoundIconButton(
                 glyph = if (theme.isDark) ErpIconGlyph.Sun else ErpIconGlyph.Moon,
                 contentDescription = if (theme.isDark) "Светлая тема" else "Тёмная тема",
                 onClick = { theme.toggle() }
             )
-            Spacer(Modifier.width(14.dp))
+            if (!compact) {
+                Box(Modifier.padding(horizontal = 10.dp).width(1.dp).height(24.dp).background(scheme.outlineVariant))
+            }
             Box {
                 val userMenuInteraction = remember { MutableInteractionSource() }
-                val userMenuShape = RoundedCornerShape(50)
+                val userMenuShape = RoundedCornerShape(8.dp)
                 Row(
                     modifier = Modifier
                         .clip(userMenuShape)
-                        .background(palette.glassOverlay.copy(alpha = 0.75f))
-                        .border(1.dp, palette.glassBorder.first(), userMenuShape)
+                        .background(if (userMenuExpanded) scheme.surfaceContainer else Color.Transparent)
                         .erpInteractive(userMenuInteraction, userMenuShape)
                         .clickable(interactionSource = userMenuInteraction, indication = null) {
                             userMenuExpanded = true
@@ -916,31 +955,40 @@ private fun TopBar(
                             role = Role.Button
                             contentDescription = "Меню пользователя ${user.fullName}"
                         }
-                        .padding(start = 5.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                        .padding(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Avatar(name = user.fullName, size = 30.dp)
-                    Spacer(Modifier.width(9.dp))
-                    Column {
+                    Avatar(name = user.fullName, size = 32.dp)
+                    if (layout.showName) {
+                        Spacer(Modifier.width(9.dp))
                         Text(
-                            text = user.fullName,
+                            text = headerName(user.fullName),
+                            modifier = Modifier.widthIn(max = 164.dp),
                             style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = scheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = "@${user.login}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text(" ▾", color = scheme.onSurfaceVariant)
                     }
                 }
                 DropdownMenu(
                     expanded = userMenuExpanded,
-                    onDismissRequest = { userMenuExpanded = false }
+                    onDismissRequest = { userMenuExpanded = false },
+                    containerColor = scheme.surface,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.widthIn(min = 216.dp, max = 288.dp)
                 ) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Text(user.fullName, style = MaterialTheme.typography.titleSmall)
+                        Text("@" + user.login, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                        if (!layout.showName && onlineUsersCount > 0) {
+                            Text("В сети · $onlineUsersCount", style = MaterialTheme.typography.labelMedium, color = scheme.tertiary)
+                        }
+                    }
+                    HorizontalDivider(color = scheme.outlineVariant)
                     DropdownMenuItem(
+                        leadingIcon = { ErpIcon(ErpIconGlyph.User, scheme.onSurfaceVariant, Modifier.size(18.dp)) },
                         text = { Text("Профиль") },
                         onClick = {
                             userMenuExpanded = false
@@ -948,6 +996,7 @@ private fun TopBar(
                         }
                     )
                     DropdownMenuItem(
+                        leadingIcon = { ErpIcon(ErpIconGlyph.Logout, scheme.onSurfaceVariant, Modifier.size(18.dp)) },
                         text = { Text("Выйти") },
                         onClick = {
                             userMenuExpanded = false
@@ -960,8 +1009,18 @@ private fun TopBar(
     }
 }
 
+@Composable
+private fun FavoriteAction(isFavorite: Boolean, onToggle: () -> Unit) {
+    RoundIconButton(
+        glyph = ErpIconGlyph.Star,
+        contentDescription = favoriteContentDescription(isFavorite),
+        tint = if (isFavorite) Brand.Amber else MaterialTheme.colorScheme.onSurfaceVariant,
+        onClick = onToggle
+    )
+}
+
 /**
- * Кнопка-иконка верхней панели: контурная, с доступным именем и рамкой фокуса.
+ * Кнопка-иконка верхней панели с доступным именем и рамкой фокуса.
  * [label] добавляет подпись справа от значка, [badge] — счётчик в углу (0 — без счётчика).
  */
 @Composable
@@ -974,27 +1033,26 @@ private fun RoundIconButton(
     tint: Color? = null,
     onClick: () -> Unit
 ) {
-    val palette = LocalBrandPalette.current
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(8.dp)
     val accent = tint ?: scheme.primary
     Box(contentAlignment = Alignment.TopEnd) {
         Row(
             modifier = modifier
                 .height(40.dp)
-                .then(if (label == null) Modifier.width(40.dp) else Modifier.padding(0.dp))
+                .then(if (label == null) Modifier.width(40.dp) else Modifier)
                 .clip(shape)
                 .background(
                     when {
                         pressed -> accent.copy(alpha = 0.24f)
                         hovered -> accent.copy(alpha = 0.17f)
-                        else -> accent.copy(alpha = 0.11f)
+                        label != null || glyph == ErpIconGlyph.Plus -> accent.copy(alpha = 0.10f)
+                        else -> Color.Transparent
                     }
                 )
-                .border(1.dp, accent.copy(alpha = 0.30f), shape)
                 .erpInteractive(interaction, shape)
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick)
                 .padding(horizontal = if (label == null) 0.dp else 12.dp)
@@ -1007,7 +1065,7 @@ private fun RoundIconButton(
         ) {
             ErpIcon(
                 glyph = glyph,
-                tint = tint ?: scheme.onSurfaceVariant,
+                tint = tint ?: if (glyph == ErpIconGlyph.Plus) scheme.primary else scheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
             )
             if (label != null) {
@@ -1015,7 +1073,8 @@ private fun RoundIconButton(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
-                    color = scheme.onSurfaceVariant,
+                    color = scheme.primary,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1
                 )
             }
@@ -1045,8 +1104,6 @@ private fun Sidebar(
     destinations: List<NavigationDestination>,
     selected: NavigationDestination,
     onSelect: (NavigationDestination) -> Unit,
-    user: UserDto,
-    onLogout: () -> Unit,
     collapsed: Boolean,
     onToggleCollapse: () -> Unit,
     favorites: List<NavigationDestination>
@@ -1056,7 +1113,7 @@ private fun Sidebar(
         modifier = Modifier
             .width(if (collapsed) 76.dp else 256.dp)
             .fillMaxHeight()
-            .padding(start = 12.dp, top = 0.dp, bottom = 12.dp)
+            .padding(start = 12.dp, bottom = 12.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(palette.sidebarGradient.first())
     ) {
@@ -1146,95 +1203,20 @@ private fun Sidebar(
                     }
                 }
             }
-            if (sidebarScroll.canScrollForward && !collapsed) {
-                Text(
-                    text = "↓ Прокрутите меню",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.65f),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .background(Color(0xFF151E2B).copy(alpha = 0.92f))
-                        .padding(vertical = 4.dp, horizontal = 16.dp)
-                )
-            }
+        }
+        if (sidebarScroll.canScrollForward && !collapsed) {
+            Text(
+                text = "↓ Прокрутите меню",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.sidebarGradient.first())
+                    .padding(vertical = 4.dp, horizontal = 16.dp)
+            )
         }
 
-        // Карточка пользователя
-        Box(
-            modifier = Modifier
-                .padding(12.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color.White.copy(alpha = 0.05f))
-                .padding(horizontal = if (collapsed) 4.dp else 10.dp, vertical = if (collapsed) 8.dp else 10.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = if (collapsed) Alignment.CenterHorizontally else Alignment.Start
-            ) {
-                if (collapsed) {
-                    Avatar(
-                        name = user.fullName,
-                        size = 32.dp,
-                        modifier = Modifier.semantics { contentDescription = user.fullName }
-                    )
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(name = user.fullName, size = 36.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = user.fullName,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "@${user.login}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.62f),
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                val logoutInteraction = remember { MutableInteractionSource() }
-                val logoutHovered by logoutInteraction.collectIsHoveredAsState()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 36.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (logoutHovered) Color.White.copy(alpha = 0.08f) else Color.Transparent)
-                        .erpInteractive(logoutInteraction, RoundedCornerShape(6.dp), focusColor = Brand.Signal)
-                        .clickable(interactionSource = logoutInteraction, indication = null) { onLogout() }
-                        .semantics { if (collapsed) contentDescription = "Выйти из системы" }
-                        .padding(
-                            horizontal = if (collapsed) 0.dp else 10.dp,
-                            vertical = if (collapsed) 0.dp else 7.dp
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.Start
-                ) {
-                    ErpIcon(
-                        glyph = ErpIconGlyph.Logout,
-                        tint = Color.White.copy(alpha = 0.78f),
-                        modifier = Modifier.size(15.dp)
-                    )
-                    if (!collapsed) {
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Выйти из системы",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.78f)
-                        )
-                    }
-                }
-            }
-        }
+
     }
 }
 
@@ -1330,9 +1312,8 @@ private fun BottomNavigationBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp)
-            .shadow(12.dp, RoundedCornerShape(10.dp))
             .clip(RoundedCornerShape(10.dp))
-            .background(palette.glassOverlay.copy(alpha = 0.95f))
+            .background(palette.glassOverlay)
             .border(1.dp, palette.glassBorder.first(), RoundedCornerShape(10.dp))
             .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1352,6 +1333,10 @@ private fun BottomNavigationBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
+                        .semantics {
+                            role = androidx.compose.ui.semantics.Role.Button
+                            contentDescription = "Ещё разделы"
+                        }
                         .clickable { menuExpanded = true }
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 ) {
@@ -1467,6 +1452,7 @@ private fun MainContent(
     onOpenTask: (Long) -> Unit,
     onOpenConversation: (Long) -> Unit,
     onOpenProjectChat: (Long) -> Unit,
+    onOpenContract: (Long) -> Unit,
     onOpenDemand: (Long) -> Unit,
     onOpenPurchaseOrder: (Long, String) -> Unit,
     onOpenNotifications: () -> Unit,
@@ -1479,6 +1465,7 @@ private fun MainContent(
             onOpenTask = onOpenTask,
             onOpenConversation = onOpenConversation,
             onOpenProjectChat = onOpenProjectChat,
+            onOpenContract = onOpenContract,
             onOpenNotifications = onOpenNotifications,
             onOpenDemand = onOpenDemand,
             onCreateDemand = if (demandViewModel?.canCreate() == true) {
@@ -1544,6 +1531,7 @@ private fun MainContent(
             onOpenTask = onOpenTask,
             onOpenConversation = onOpenConversation,
             onOpenProjectChat = onOpenProjectChat,
+            onOpenContract = onOpenContract,
             onBack = onBackFromNotifications,
             onOpenDemand = onOpenDemand,
             onOpenPurchaseOrder = onOpenPurchaseOrder

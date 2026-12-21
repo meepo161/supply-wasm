@@ -16,8 +16,13 @@ fun Route.supplierClaimRoutes(service: SupplierClaimService) {
         install(RequireAuthPlugin) {}
 
         get {
-            val supplierId = call.request.queryParameters["supplierId"]?.toLongOrNull()
-            val poId = call.request.queryParameters["purchaseOrderId"]?.toLongOrNull()
+            val params = call.request.queryParameters
+            fun optionalId(name: String): Long? {
+                val raw = params[name] ?: return null
+                return raw.toLongOrNull()?.takeIf { it > 0 } ?: throw ValidationException("Invalid $name")
+            }
+            val supplierId = optionalId("supplierId")
+            val poId = optionalId("purchaseOrderId")
             val status = call.request.queryParameters["status"]?.let {
                 runCatching { SupplierClaimStatus.valueOf(it) }.getOrNull()
                     ?: throw ValidationException("Invalid claim status")

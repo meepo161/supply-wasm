@@ -1,5 +1,6 @@
 package org.example.project.ui.bom
 
+import org.example.project.ui.theme.ErpFormRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -221,7 +222,7 @@ fun CreateLineDialog(
         onDismiss = onDismiss
     ) {
         error?.let { ErrorMessageCard(error = it) }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             BomLineDropdown(
                 lines = parentLines,
                 selectedId = form.parentLineId.toLongOrNull(),
@@ -237,7 +238,7 @@ fun CreateLineDialog(
                 modifier = Modifier.weight(1f)
             )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             BomNomenclatureDropdown(
                 items = nomenclature,
                 selected = nomenclature.find { it.id == form.parentNomenclatureId },
@@ -264,8 +265,13 @@ fun EditLineDialog(
     error: ApiError?,
     onFormChange: (EditLineForm) -> Unit,
     onSave: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    nomenclature: List<NomenclatureDto> = emptyList()
 ) {
+    val parentLabel = nomenclature.firstOrNull { it.id == line.parentNomenclatureId }?.let { "${it.code} · ${it.name}" }
+        ?: "#${line.parentNomenclatureId}"
+    val childLabel = nomenclature.firstOrNull { it.id == line.childNomenclatureId }?.let { "${it.code} · ${it.name}" }
+        ?: "#${line.childNomenclatureId}"
     ErpDialog(
         title = "Редактировать строку #${line.id}",
         glyph = ErpIconGlyph.Layers,
@@ -277,7 +283,7 @@ fun EditLineDialog(
     ) {
         error?.let { ErrorMessageCard(error = it) }
         Text(
-            text = "Родитель: ${line.parentNomenclatureId}, дочерняя: ${line.childNomenclatureId}",
+            text = "Родитель: $parentLabel · Дочерняя: $childLabel",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

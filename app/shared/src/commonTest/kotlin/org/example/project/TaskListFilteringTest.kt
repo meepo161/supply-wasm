@@ -11,6 +11,7 @@ import org.example.project.ui.tasks.filterByProject
 import org.example.project.ui.tasks.filterByQuery
 import org.example.project.ui.tasks.filterByStatuses
 import org.example.project.ui.tasks.filterMine
+import org.example.project.ui.tasks.registryDeadline
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -49,6 +50,16 @@ class TaskListFilteringTest {
         task(id = 3, area = TaskArea.PROJECT, status = TaskStatus.CLOSED, projectId = 200, reviewerId = 10),
         task(id = 4, area = TaskArea.DEPARTMENT, status = TaskStatus.ON_REVIEW, coexecutorIds = listOf(10, 30))
     )
+
+    @Test
+    fun `closed and cancelled tasks keep a neutral deadline`() {
+        val past = task(1).copy(dueDate = "2026-12-03")
+        for (status in listOf(TaskStatus.CLOSED, TaskStatus.CANCELLED)) {
+            assertEquals("03.12.2026", past.copy(status = status).registryDeadline("2026-12-20"))
+        }
+        assertTrue(past.registryDeadline("2026-12-20").contains("просрочено"))
+        assertEquals("—", task(1).registryDeadline("2026-12-20"))
+    }
 
     @Test
     fun `filter by project keeps only tasks of this project`() {

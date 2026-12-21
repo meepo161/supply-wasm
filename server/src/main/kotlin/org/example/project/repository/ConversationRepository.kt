@@ -83,7 +83,7 @@ class ConversationRepository(private val dsl: DSLContext) {
     fun findByProjectId(projectId: Long): ConversationRow? =
         dsl.selectFrom(CONVERSATIONS).where(CONVERSATIONS.PROJECT_ID.eq(projectId)).fetchOne { mapConversationRow(it) }
 
-    fun listForUser(userId: Long): List<ConversationRow> {
+    fun listForUser(userId: Long, canReadAnyProjects: Boolean = false): List<ConversationRow> {
         val directGroup = dsl.select(CONVERSATIONS.fields().toList())
             .from(CONVERSATIONS)
             .join(CONVERSATION_PARTICIPANTS)
@@ -91,14 +91,19 @@ class ConversationRepository(private val dsl: DSLContext) {
             .where(CONVERSATION_PARTICIPANTS.USER_ID.eq(userId))
             .and(CONVERSATIONS.KIND.`in`("DIRECT", "GROUP", "CHANNEL"))
             .fetch { mapConversationRow(it) }
-        val projectChats = dsl.select(CONVERSATIONS.fields().toList())
+        val projectChatsQuery = dsl.select(CONVERSATIONS.fields().toList())
             .from(CONVERSATIONS)
             .join(PROJECTS).on(PROJECTS.ID.eq(CONVERSATIONS.PROJECT_ID))
             .leftJoin(PROJECT_MEMBERS)
             .on(PROJECT_MEMBERS.PROJECT_ID.eq(PROJECTS.ID).and(PROJECT_MEMBERS.USER_ID.eq(userId)))
             .where(CONVERSATIONS.KIND.eq("PROJECT"))
-            .and(PROJECTS.OWNER_ID.eq(userId).or(PROJECT_MEMBERS.USER_ID.isNotNull))
-            .fetch { mapConversationRow(it) }
+        val projectChats = if (canReadAnyProjects) {
+            projectChatsQuery.fetch { mapConversationRow(it) }
+        } else {
+            projectChatsQuery
+                .and(PROJECTS.OWNER_ID.eq(userId).or(PROJECT_MEMBERS.USER_ID.isNotNull))
+                .fetch { mapConversationRow(it) }
+        }
         return (directGroup + projectChats).sortedByDescending { it.id }
     }
 
@@ -608,7 +613,8 @@ class ConversationRepository(private val dsl: DSLContext) {
         kind: String?,
         cursor: WorkspaceCursor?,
         limit: Int,
-        requiredId: Long? = null
+        requiredId: Long? = null,
+        canReadAnyProjects: Boolean = false
     ): List<WorkspaceCandidate> {
         val conditions = mutableListOf<String>()
         val parameters = mutableListOf<Any?>(userId, userId, userId, userId, userId, userId, userId)
@@ -617,13 +623,13 @@ class ConversationRepository(private val dsl: DSLContext) {
                 SELECT 1 FROM conversation_participants access_cp
                 WHERE access_cp.conversation_id = c.id AND access_cp.user_id = ?
             )) OR (c.kind = 'PROJECT' AND (
-                p.owner_id = ? OR EXISTS (
+                ? OR p.owner_id = ? OR EXISTS (
                     SELECT 1 FROM project_members access_pm
                     WHERE access_pm.project_id = p.id AND access_pm.user_id = ?
                 )
             ))
         )"""
-        parameters.addAll(listOf(userId, userId, userId))
+        parameters.addAll(listOf(userId, canReadAnyProjects, userId, userId))
         if (kind != null) {
             conditions += "c.kind = ?"
             parameters += kind

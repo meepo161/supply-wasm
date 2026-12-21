@@ -1,5 +1,6 @@
 package org.example.project.ui.wms
 
+import org.example.project.ui.theme.ErpFormRow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,7 +57,7 @@ fun CreateWarehouseDialog(
         onDismiss = onDismiss
     ) {
         error?.let { ErrorMessageCard(error = it) }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             OutlinedTextField(
                 value = form.code,
                 onValueChange = { onFormChange(form.copy(code = it)) },
@@ -123,7 +124,7 @@ fun CreateLocationDialog(
                 modifier = Modifier.fillMaxWidth()
             )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             OutlinedTextField(
                 value = form.code,
                 onValueChange = { onFormChange(form.copy(code = it)) },
@@ -139,7 +140,7 @@ fun CreateLocationDialog(
                 singleLine = true
             )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             StorageLocationKindDropdown(
                 selected = form.kind,
                 onSelect = { onFormChange(form.copy(kind = it)) },
@@ -151,7 +152,7 @@ fun CreateLocationDialog(
                 modifier = Modifier.weight(1f)
             )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             // Родитель — зона или ячейка того же склада (N-09): выбор из списка вместо ручного ID.
             val parentOptions = parentCandidates.filter { it.warehouseId == form.warehouseId }
             LocationDropdown(
@@ -194,7 +195,7 @@ fun CreateNomenclatureDialog(
         onDismiss = onDismiss
     ) {
         error?.let { ErrorMessageCard(error = it) }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             OutlinedTextField(
                 value = form.code,
                 onValueChange = { onFormChange(form.copy(code = it)) },
@@ -210,7 +211,7 @@ fun CreateNomenclatureDialog(
                 singleLine = true
             )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             OutlinedTextField(
                 value = form.name,
                 onValueChange = { onFormChange(form.copy(name = it)) },
@@ -346,10 +347,11 @@ fun CreateReceiptDialog(
         confirmText = "Создать",
         onConfirm = onCreate,
         confirmEnabled = warehouses.isNotEmpty() && form.lines.isNotEmpty(),
+        scrollToTopKey = error,
         onDismiss = onDismiss
     ) {
         error?.let { ErrorMessageCard(error = it) }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             ReceiptSourceTypeDropdown(
                 selected = form.sourceType,
                 onSelect = { onFormChange(form.copy(sourceType = it)) },
@@ -428,7 +430,7 @@ fun CreateReceiptDialog(
         }
         // Основание проверяется сервером: для заказа, счёта, накладной,
         // возврата и перемещения номер документа обязателен.
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             OutlinedTextField(
                 value = form.sourceDocumentNo,
                 onValueChange = { onFormChange(form.copy(sourceDocumentNo = it)) },
@@ -466,7 +468,7 @@ fun CreateReceiptDialog(
                 singleLine = true
             )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             if (warehouses.isEmpty()) {
                 Text(
                     text = "Нет доступных складов.",
@@ -606,7 +608,7 @@ private fun ReceiptLineRow(
                 Text("Строка ${line.lineNo}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = onRemove) { Text("Удалить") }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ErpFormRow {
                 NomenclatureDropdown(
                     items = nomenclature,
                     selected = nomenclature.find { it.id == line.nomenclatureId },
@@ -649,7 +651,7 @@ private fun ReceiptLineRow(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ErpFormRow {
                 OutlinedTextField(
                     value = line.expectedQuantity,
                     onValueChange = { onChange(line.copy(expectedQuantity = it)) },
@@ -683,7 +685,7 @@ private fun ReceiptLineRow(
                     minLines = 2
                 )
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ErpFormRow {
                 OutlinedTextField(
                     value = line.lotNumber,
                     onValueChange = { onChange(line.copy(lotNumber = it)) },
@@ -729,7 +731,7 @@ fun CreateReservationDialog(
         onDismiss = onDismiss
     ) {
         error?.let { ErrorMessageCard(error = it) }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             ReservationReasonTypeDropdown(
                 selected = form.reasonType,
                 onSelect = { onFormChange(form.copy(reasonType = it)) },
@@ -743,7 +745,7 @@ fun CreateReservationDialog(
                 modifier = Modifier.weight(1f)
             )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             ProjectPicker(
                 value = form.projectId,
                 onChange = { onFormChange(form.copy(projectId = it, taskId = "")) },
@@ -763,7 +765,7 @@ fun CreateReservationDialog(
             modifier = Modifier.fillMaxWidth(),
             minLines = 2
         )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             if (warehouses.isEmpty()) {
                 Text("Нет доступных складов.", color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
             } else {
@@ -786,7 +788,7 @@ fun CreateReservationDialog(
         if (form.warehouseId != null && locations.isEmpty()) {
             Text("У выбранного склада нет ячеек.", color = MaterialTheme.colorScheme.error)
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             NomenclatureDropdown(
                 items = nomenclature,
                 selected = nomenclature.find { it.id == form.nomenclatureId },
@@ -802,7 +804,7 @@ fun CreateReservationDialog(
                 singleLine = true
             )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ErpFormRow {
             LotPicker(
                 value = form.lotId,
                 onChange = { onFormChange(form.copy(lotId = it)) },

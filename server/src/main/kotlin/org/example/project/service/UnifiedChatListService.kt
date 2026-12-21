@@ -47,7 +47,8 @@ class UnifiedChatListService(
                 archivedOnly = archivedOnly,
                 kind = kind?.name,
                 cursor = decodedCursor,
-                limit = effectiveLimit
+                limit = effectiveLimit,
+                canReadAnyProjects = currentUser.hasPermission("projects", "read_any")
             )
         }
         if (kind == null || kind == ConversationKind.TASK) {
@@ -173,7 +174,8 @@ class UnifiedChatListService(
                 kind = kind.name,
                 cursor = null,
                 limit = 1,
-                requiredId = id
+                requiredId = id,
+                canReadAnyProjects = currentUser.hasPermission("projects", "read_any")
             )
         }.singleOrNull() ?: throw ForbiddenException("Access to conversation denied")
         return hydrate(listOf(candidate)).single()

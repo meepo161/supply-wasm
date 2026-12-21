@@ -594,6 +594,11 @@ class ProjectViewModel(
         }
     }
 
+    fun requestContract(id: Long?) {
+        if (id != null) backToList()
+        _uiState.value = _uiState.value.copy(requestedContract = id)
+    }
+
     fun backToList() {
         _uiState.value = _uiState.value.copy(
             selectedProject = null,
@@ -827,6 +832,7 @@ class ProjectViewModel(
 }
 
 data class ProjectsUiState(
+    val requestedContract: Long? = null,
     val projects: List<ProjectDto> = emptyList(),
     val users: List<UserDto> = emptyList(),
     val selectedProject: ProjectDto? = null,

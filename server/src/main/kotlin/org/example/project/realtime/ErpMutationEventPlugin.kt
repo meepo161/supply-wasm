@@ -1,11 +1,29 @@
 package org.example.project.realtime
 
+import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createApplicationPlugin
 import io.ktor.server.application.hooks.ResponseSent
 import io.ktor.server.request.httpMethod
 import io.ktor.server.request.path
+import io.ktor.server.response.respondText
+import io.ktor.util.AttributeKey
 import org.example.project.dto.ErpEventDomain
+
+val ErpIdempotentReplayKey = AttributeKey<Boolean>("ErpIdempotentReplay")
+
+/**
+ * Отвечает JSON-телом идемпотентной команды и помечает вызов при replay,
+ * чтобы [ErpMutationEventPlugin] не публиковал повторное WebSocket-событие.
+ */
+suspend fun ApplicationCall.respondCommand(status: HttpStatusCode, body: String, replayed: Boolean) {
+    if (replayed) {
+        attributes.put(ErpIdempotentReplayKey, true)
+    }
+    respondText(body, ContentType.Application.Json, status)
+}
 
 class ErpMutationEventConfig {
     var bus: ErpEventBus? = null
@@ -28,6 +46,7 @@ val ErpMutationEventPlugin = createApplicationPlugin("ErpMutationEventPlugin", :
         }
         val statusCode = call.response.status()?.value ?: return@on
         if (statusCode !in 200..299) return@on
+        if (call.attributes.getOrNull(ErpIdempotentReplayKey) == true) return@on
 
         val path = call.request.path()
         val domain = resolveErpEventDomain(path) ?: return@on
@@ -38,7 +57,7 @@ val ErpMutationEventPlugin = createApplicationPlugin("ErpMutationEventPlugin", :
 
 private fun resolveErpEventDomain(path: String): ErpEventDomain? = when {
     path.startsWith("/api/tasks") -> ErpEventDomain.TASK
-    path.startsWith("/api/projects") -> ErpEventDomain.PROJECT
+    path.startsWith("/api/projects") || path.startsWith("/api/project-schedules") -> ErpEventDomain.PROJECT
     path.startsWith("/api/wms") || path.startsWith("/api/nomenclature") -> ErpEventDomain.WMS
     path.startsWith("/api/demands") -> ErpEventDomain.DEMAND
     path.startsWith("/api/suppliers") ||

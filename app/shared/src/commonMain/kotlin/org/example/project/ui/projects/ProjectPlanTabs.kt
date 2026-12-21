@@ -80,23 +80,22 @@ fun StagesTab(
     var missTarget by remember { mutableStateOf<ProjectMilestoneDto?>(null) }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SectionHeader(title = "Этапы", count = stages.size)
-            if (canManage) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SoftButton(text = "Добавить этап", onClick = { showCreate = true }, enabled = !busy)
-                    SoftButton(
-                        text = "Добавить точку",
-                        onClick = { showCreateMilestone = true },
-                        enabled = !busy
-                    )
+        SectionHeader(
+            title = "Этапы",
+            count = stages.size,
+            action = if (canManage) {
+                {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SoftButton(text = "Добавить этап", onClick = { showCreate = true }, enabled = !busy)
+                        SoftButton(
+                            text = "Добавить точку",
+                            onClick = { showCreateMilestone = true },
+                            enabled = !busy
+                        )
+                    }
                 }
-            }
-        }
+            } else null
+        )
 
         if (stages.isEmpty()) {
             EmptyState(
@@ -439,16 +438,15 @@ fun RisksTab(
     var closeTarget by remember { mutableStateOf<ProjectRiskDto?>(null) }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SectionHeader(title = "Риски", count = risks.size)
-            if (canManage) {
-                SoftButton(text = "Добавить риск", onClick = { showCreate = true }, enabled = !busy)
-            }
-        }
+        SectionHeader(
+            title = "Риски",
+            count = risks.size,
+            action = if (canManage) {
+                {
+                    SoftButton(text = "Добавить риск", onClick = { showCreate = true }, enabled = !busy)
+                }
+            } else null
+        )
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             // «Открытые» — это риски без закрытия: сервер отдаёт все, фильтр

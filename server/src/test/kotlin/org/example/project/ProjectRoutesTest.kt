@@ -3,6 +3,7 @@ package org.example.project
 import com.typesafe.config.ConfigFactory
 import io.ktor.client.plugins.cookies.*
 import io.ktor.client.request.*
+import io.ktor.client.request.forms.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.config.*
@@ -26,6 +27,30 @@ class ProjectRoutesTest {
     @Before
     fun reset() {
         TestDatabase.reset()
+    }
+
+    @Test
+    fun `analytics CSV protects project names and requires global read`() = testApp {
+        val admin = jsonClient()
+        val owner = createUserWithRole(admin, "owner", "password", "Owner User",
+            listOf(CreatePermissionRequest("projects", "create")))
+        val client = loginClient("owner", "password")
+        val created = client.post("/api/projects") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(CreateProjectRequest(
+                name = "=1+1, \"проект\"", projectType = ProjectType.ORDER_DEVELOPMENT,
+                ownerId = owner.id, priority = ProjectPriority.HIGH,
+                plannedStartAt = "2026-01-01T00:00:00Z", plannedEndAt = "2026-12-31T00:00:00Z"
+            )))
+        }
+        assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+        val url = "/api/analytics/export/projects.csv"
+        assertEquals(HttpStatusCode.Forbidden, client.get(url).status)
+        val export = admin.get(url)
+        assertEquals(HttpStatusCode.OK, export.status)
+        assertTrue(export.contentType()?.match(ContentType.Text.CSV) == true)
+        assertTrue(export.bodyAsText().contains("\"'=1+1, \"\"проект\"\"\""))
+        assertEquals(HttpStatusCode.BadRequest, admin.get("/api/analytics/export/unknown.csv").status)
     }
 
     @Test
@@ -459,6 +484,167 @@ class ProjectRoutesTest {
         assertTrue(response.bodyAsText().contains("PURCHASE_ORDER"))
         val reread = client.get("/api/projects/${project.id}").bodyAs<ApiResponse<ProjectDto>>().data!!
         assertEquals(ProjectStatus.PLANNED, reread.status)
+    }
+
+    @Test
+    fun `contract schedule requires authentication and starts empty`() = testApp {
+        val admin = jsonClient()
+        assertEquals(HttpStatusCode.Unauthorized, admin.get("/api/project-schedules").status)
+        createUserWithRole(admin, "planner", "password", "Planner",
+            listOf(CreatePermissionRequest("projects", "create")))
+        val response = admin.get("/api/project-schedules")
+        assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+        assertTrue(response.bodyAsText().contains("[]"))
+    }
+
+    @Test
+    fun `contract milestones match the spreadsheet and protect reports and revisions`() = testApp {
+        val admin = jsonClient()
+        val owner = createUserWithRole(admin, "planner", "password", "Planner",
+            listOf(CreatePermissionRequest("projects", "create")))
+        val user = loginClient("planner", "password")
+        val project = createProject(user, owner.id)
+        val root = "/api/project-schedules/${project.id}"
+        suspend fun submit(path: String, payload: String) = user.post(root + path) {
+            contentType(ContentType.Application.Json)
+            setBody(payload)
+        }
+        val payload = """{"number":"Д-104/26","leadId":${owner.id},"start":"2026-11-25","due":"2027-02-13"}"""
+        val response = submit("", payload)
+        assertEquals(HttpStatusCode.Created, response.status, response.bodyAsText())
+        val created = response.bodyAs<ApiResponse<ContractScheduleDto>>().data!!
+        assertEquals(listOf("2026-11-29","2026-12-15","2027-01-12","2027-02-01","2027-02-13"),
+            created.points.map { it.planned })
+        assertEquals(HttpStatusCode.Conflict, submit("", payload).status)
+        assertEquals(HttpStatusCode.BadRequest, submit("/points/1", """{"version":0,"action":"MOVE","date":"2026-11-30"}""").status)
+        val moved = submit("/points/1", """{"version":0,"action":"MOVE","date":"2026-11-30","note":"Перенос встречи"}""")
+        assertEquals(HttpStatusCode.OK, moved.status, moved.bodyAsText())
+        val report = """{"version":1,"action":"REPORT","note":"Протокол подписан"}"""
+        assertEquals(HttpStatusCode.Conflict, submit("/points/2", report).status)
+        val result = submit("/points/1", report)
+        assertEquals(HttpStatusCode.OK, result.status, result.bodyAsText())
+        assertEquals(HttpStatusCode.Conflict, submit("/points/1", report).status)
+        val saved = result.bodyAs<ApiResponse<ContractScheduleDto>>().data!!
+        assertEquals("2026-11-30", saved.points.first().planned)
+        assertNotNull(saved.points.first().actual)
+        assertEquals("Planner", saved.points.first().author)
+        assertEquals(2, saved.next)
+        assertEquals(2L, saved.version)
+        assertEquals(1, saved.reportsThisWeek)
+        assertTrue(java.time.LocalDate.now(org.example.project.service.ContractCalendar.zone) in
+            java.time.LocalDate.parse(saved.weekStart)..java.time.LocalDate.parse(saved.weekEnd))
+        assertTrue(saved.history.any { it.note == "Перенос встречи" && it.previous == "2026-11-29" })
+        assertEquals(HttpStatusCode.Conflict, submit("/points/1", """{"version":2,"action":"MOVE","date":"2026-12-01","note":"test"}""").status)
+        val reopen = submit("/points/1", """{"version":2,"action":"REOPEN","note":"Требуется доработка"}""")
+        assertEquals(1, reopen.bodyAs<ApiResponse<ContractScheduleDto>>().data!!.next)
+        val stranger = createUserWithRole(admin, "outsider", "password", "Outsider",
+            listOf(CreatePermissionRequest("projects", "create")))
+        val other = loginClient(stranger.login, "password")
+        assertEquals(HttpStatusCode.Forbidden, other.get(root).status)
+        assertEquals(emptyList(), other.get("/api/project-schedules").bodyAs<ApiResponse<List<ContractScheduleDto>>>().data)
+        assertEquals(HttpStatusCode.Forbidden, other.post("$root/points/1") {
+            contentType(ContentType.Application.Json)
+            setBody(report)
+        }.status)
+    }
+
+    @Test
+    fun `contract alerts files and automatic supply production shipment require complete evidence`() = testApp {
+        val admin = jsonClient()
+        val owner = createUserWithRole(admin, "pm", "password", "Project Manager",
+            listOf(CreatePermissionRequest("projects", "create")))
+        val lead = createUserWithRole(admin, "engineer", "password", "Engineer",
+            listOf(CreatePermissionRequest("projects", "create")))
+        val manager = loginClient("pm", "password")
+        val engineer = loginClient("engineer", "password")
+        val id = createProject(manager, owner.id).id
+        val root = "/api/project-schedules/$id"
+        val payload = ContractSettings("A1", lead.id, "2035-01-01", "2035-04-11", automatic = true)
+        suspend fun create() = manager.post(root) {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(payload))
+        }
+        assertEquals(HttpStatusCode.BadRequest, create().status)
+        assertEquals(HttpStatusCode.OK, manager.post("/api/projects/$id/members") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(AddProjectMemberRequest(lead.id)))
+        }.status)
+        val saved = create().bodyAs<ApiResponse<ContractScheduleDto>>().data!!
+        val first = saved.points.first().id
+        val fileUrl = "/api/contract-points/$first/attachments"
+        val db = application.getKoin().get<DSLContext>()
+        val service = application.getKoin().get<org.example.project.service.ContractScheduleService>()
+        val due = java.time.LocalDate.parse(saved.points.first().planned)
+        repeat(2) { service.processDue(due.minusDays(4)) }
+        repeat(2) { service.processDue(due.plusDays(1)) }
+        val alerts = db.fetch("select user_id,type from notifications where type like 'CONTRACT_%' order by id")
+        assertEquals(3, alerts.size)
+        assertEquals(lead.id, alerts.first()["user_id"])
+        assertEquals("CONTRACT_SOON", alerts.first()["type"])
+        assertEquals(setOf(lead.id, owner.id), alerts.drop(1).map { it["user_id"] }.toSet())
+        assertEquals(HttpStatusCode.Conflict, manager.post("/api/project-milestones/$first/reach") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"version":0}""")
+        }.status)
+        assertEquals(HttpStatusCode.Conflict, manager.delete("/api/projects/$id/members/${lead.id}").status)
+        assertEquals(HttpStatusCode.Forbidden, engineer.post(root) {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(payload.copy(version = 0)))
+        }.status)
+        val upload = engineer.post(fileUrl) {
+            setBody(MultiPartFormDataContent(formData {
+                append("file", "report".toByteArray(), Headers.build {
+                    append(HttpHeaders.ContentType, "text/plain")
+                    append(HttpHeaders.ContentDisposition, "filename=\"report.txt\"")
+                })
+            }))
+        }
+        assertEquals(HttpStatusCode.Created, upload.status, upload.bodyAsText())
+        val attachment = upload.bodyAs<ApiResponse<AttachmentDto>>().data!!
+        val download = "/api/attachments/${attachment.id}"
+        assertEquals("report", manager.get(download).bodyAsText())
+        createUserWithRole(admin, "viewer", "password", "Outsider",
+            listOf(CreatePermissionRequest("projects", "create")))
+        val outsider = loginClient("viewer", "password")
+        assertEquals(HttpStatusCode.Forbidden, outsider.get(fileUrl).status)
+        assertEquals(HttpStatusCode.Forbidden, outsider.get(download).status)
+        suspend fun report(i: Int, note: String) = engineer.post("$root/points/$i") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(ContractCommand(i - 1L, ContractAction.REPORT, note)))
+        }
+        assertEquals(HttpStatusCode.OK, report(1, "").status)
+        assertEquals(HttpStatusCode.BadRequest, report(2, "").status)
+        assertEquals(HttpStatusCode.Forbidden, engineer.delete("/api/attachments/${attachment.id}").status)
+        assertEquals(HttpStatusCode.OK, report(2, "КД").status)
+        suspend fun refresh(): ContractScheduleDto {
+            service.processDue()
+            return manager.get(root).bodyAs<ApiResponse<ContractScheduleDto>>().data!!
+        }
+        assertEquals(3, refresh().next)
+        db.execute("""insert into demands(number, source_type, project_id, initiator_id, created_by)
+            values ('D-1','PROJECT',?,?,?),('D-2','PROJECT',?,?,?)""", id, owner.id, owner.id, id, owner.id, owner.id)
+        db.execute("update demands set status='COVERED',approved_by=?,approved_at=now() where number='D-1'", owner.id)
+        assertEquals(3, refresh().next)
+        db.execute("update demands set status='COVERED',approved_by=?,approved_at=now() where number='D-2'", owner.id)
+        assertEquals(4, refresh().next)
+        val model = db.fetchOne("insert into product_models(code,name,created_by) values('A','Model',?) returning id", owner.id)!!["id"]
+        val revision = db.fetchOne("""insert into product_revisions(product_model_id,revision_number,created_by,
+            status,approved_by,approved_at) values(?,'1',?,'APPROVED',?,now()) returning id""",
+            model, owner.id, owner.id)!!["id"]
+        val order = db.fetchOne("""insert into production_orders(number,project_id,product_model_id,bom_revision_id,
+            planned_quantity,responsible_id,created_by) values('Test',?,?,?,2,?,?) returning id""",id,model,revision,owner.id,owner.id)!!["id"]
+        assertEquals(4, refresh().next)
+        db.execute("update production_orders set actual_quantity=2,status='COMPLETED' where id=?", order)
+        assertEquals(5, refresh().next)
+        for (serial in 1..2) {
+            db.execute("""insert into product_instances(order_id,project_id,product_model_id,bom_revision_id,
+                serial_number,created_by,status,shipped_at) values(?,?,?,?,?,?,'SHIPPED',now())""",
+                order,id,model,revision,"S-$serial",owner.id)
+            if (serial == 1) assertEquals(5, refresh().next)
+        }
+        assertEquals(ContractStatus.CLOSED, refresh().status)
+        assertEquals(3, refresh().history.count { it.action == "AUTO" })
+        assertEquals(5L, refresh().version)
     }
 
     private suspend fun ApplicationTestBuilder.createUserWithRole(

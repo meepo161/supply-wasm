@@ -26,37 +26,51 @@ import org.example.project.dto.AssistantMessageDto
 import org.example.project.dto.AssistantRole
 import org.example.project.dto.AssistantStatusDto
 import org.example.project.repository.AssistantConversationRepository
+import org.example.project.dto.ApprovalDecision
 import org.example.project.dto.CreateDemandRequest
+import org.example.project.dto.CreateDocumentRequest
+import org.example.project.dto.CreateIssueOrderRequest
 import org.example.project.dto.CreateNomenclatureRequest
+import org.example.project.dto.CreateProductionOrderRequest
 import org.example.project.dto.CreateProjectRequest
+import org.example.project.dto.CreateReceiptRequest
 import org.example.project.dto.CreateReservationRequest
 import org.example.project.dto.CreateStorageLocationRequest
+import org.example.project.dto.CreateSupplierClaimRequest
 import org.example.project.dto.CreateSupplierRequest
 import org.example.project.dto.CreateTaskRequest
+import org.example.project.dto.CreateTransferRequest
 import org.example.project.dto.CreateWarehouseRequest
 import org.example.project.dto.DemandLineInput
 import org.example.project.dto.DemandPriority
 import org.example.project.dto.DemandSourceType
+import org.example.project.dto.DocumentType
 import org.example.project.dto.ErpEventDomain
+import org.example.project.dto.IssueLineInput
 import org.example.project.dto.NomenclatureType
 import org.example.project.dto.ProjectPriority
 import org.example.project.dto.ProjectType
+import org.example.project.dto.ReceiptLineInput
+import org.example.project.dto.ReceiptSourceType
 import org.example.project.dto.ReservationReasonType
 import org.example.project.dto.StorageLocationKind
 import org.example.project.dto.StorageLocationPurpose
+import org.example.project.dto.SubmitApprovalDecisionRequest
+import org.example.project.dto.SupplierClaimType
 import org.example.project.dto.SupplierKind
 import org.example.project.dto.TaskArea
 import org.example.project.dto.TaskPriority
 import org.example.project.dto.TaskStatus
 import org.example.project.dto.TaskWorkType
+import org.example.project.dto.TransferKind
 import org.example.project.exception.ForbiddenException
 import org.example.project.exception.ValidationException
 import org.example.project.model.CurrentUser
 import org.example.project.realtime.ErpEventBus
 import java.util.UUID
 
-private const val MAX_HISTORY_MESSAGES = 12
-private const val MAX_TOOL_ROUNDS = 5
+private const val MAX_HISTORY_MESSAGES = 24
+private const val MAX_TOOL_ROUNDS = 8
 
 class AssistantService(
     private val settings: AssistantSettings,
@@ -70,11 +84,90 @@ class AssistantService(
     private val projectService: ProjectService,
     private val productionService: ProductionService,
     private val conversationRepository: AssistantConversationRepository,
-    private val erpEventBus: ErpEventBus? = null
+    private val erpEventBus: ErpEventBus? = null,
+    private val settingsStore: AssistantSettingsStore? = null,
+    private val bomService: BomService? = null,
+    private val receiptService: ReceiptService? = null,
+    private val wmsIssueService: WmsIssueService? = null,
+    private val wmsTransferService: WmsTransferService? = null,
+    private val documentService: DocumentService? = null,
+    private val approvalService: ApprovalService? = null,
+    private val supplierClaimService: SupplierClaimService? = null,
+    private val supplierInvoiceService: SupplierInvoiceService? = null,
+    private val auditService: AuditService? = null
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
     fun status(): AssistantStatusDto = llmProvider.status()
+
+    private fun requireAdmin(currentUser: CurrentUser) {
+        if (!currentUser.hasPermission("audit", "read") && !currentUser.hasPermission("users", "create")) {
+            throw ForbiddenException("Только администратор может изменять настройки ИИ-помощника")
+        }
+    }
+
+    fun getSettings(currentUser: CurrentUser): org.example.project.dto.AssistantSettingsDto {
+        requireAdmin(currentUser)
+        return settingsStore?.toDto() ?: org.example.project.dto.AssistantSettingsDto(
+            enabled = settings.enabled,
+            baseUrl = settings.baseUrl,
+            model = settings.model,
+            timeoutSeconds = settings.timeoutSeconds
+        )
+    }
+
+    fun updateSettings(
+        request: org.example.project.dto.UpdateAssistantSettingsRequest,
+        currentUser: CurrentUser
+    ): org.example.project.dto.AssistantSettingsDto {
+        requireAdmin(currentUser)
+        val store = settingsStore ?: throw ValidationException("Хранилище настроек не инициализировано")
+        return store.update(request)
+    }
+
+    fun startDeviceCodeOAuth(currentUser: CurrentUser): org.example.project.dto.AssistantDeviceCodeStartResponseDto {
+        requireAdmin(currentUser)
+        val store = settingsStore ?: throw ValidationException("Хранилище настроек не инициализировано")
+        return store.startDeviceCodeOAuth()
+    }
+
+    fun pollDeviceCodeOAuth(
+        deviceAuthId: String,
+        userCode: String,
+        currentUser: CurrentUser
+    ): org.example.project.dto.AssistantDeviceCodePollResponseDto {
+        requireAdmin(currentUser)
+        val store = settingsStore ?: throw ValidationException("Хранилище настроек не инициализировано")
+        return store.pollDeviceCodeOAuth(deviceAuthId, userCode)
+    }
+
+    fun startOAuth(currentUser: CurrentUser): org.example.project.dto.AssistantOAuthStartResponseDto {
+        requireAdmin(currentUser)
+        val store = settingsStore ?: throw ValidationException("Хранилище настроек не инициализировано")
+        return store.startOAuth()
+    }
+
+    fun exchangeOAuthCode(
+        code: String,
+        state: String?,
+        currentUser: CurrentUser? = null
+    ): org.example.project.dto.AssistantSettingsDto {
+        if (currentUser != null) requireAdmin(currentUser)
+        val store = settingsStore ?: throw ValidationException("Хранилище настроек не инициализировано")
+        return store.exchangeOAuthCode(code, state)
+    }
+
+    fun disconnectOAuth(currentUser: CurrentUser): org.example.project.dto.AssistantSettingsDto {
+        requireAdmin(currentUser)
+        val store = settingsStore ?: throw ValidationException("Хранилище настроек не инициализировано")
+        return store.disconnectOAuth()
+    }
+
+    fun listModels(currentUser: CurrentUser): org.example.project.dto.AssistantModelsResponseDto {
+        requireAdmin(currentUser)
+        val store = settingsStore ?: return org.example.project.dto.AssistantModelsResponseDto(listOf(settings.model))
+        return store.listModels()
+    }
 
     fun listConversations(currentUser: CurrentUser): List<AssistantConversationSummaryDto> =
         conversationRepository.listByUser(currentUser.userId)
@@ -102,7 +195,13 @@ class AssistantService(
 
         val tools = buildToolsForUser(currentUser)
         val draftToolNames = tools.map { it.name }.filter { it.startsWith("prepare_") }
-        val systemPrompt = AssistantPlaybooks.buildSystemPrompt(currentUser, draftToolNames)
+        val baseSystemPrompt = AssistantPlaybooks.buildSystemPrompt(currentUser, draftToolNames)
+        val screenCtx = request.screenContext?.trim().orEmpty()
+        val systemPrompt = if (screenCtx.isNotEmpty()) {
+            "$baseSystemPrompt\n\nТекущий контекст экрана оператора: $screenCtx"
+        } else {
+            baseSystemPrompt
+        }
 
         val conversation = mutableListOf(
             LlmChatMessage(role = "system", content = systemPrompt)
@@ -152,14 +251,15 @@ class AssistantService(
                 )
             )
 
-            result.toolCalls.forEach { call ->
+            result.toolCalls.forEachIndexed { idx, call ->
                 usedTools.add(call.name)
                 val (toolOutput, draft) = executeTool(call.name, call.arguments, currentUser)
                 if (draft != null) preparedDraft = draft
                 conversation.add(
                     LlmChatMessage(
                         role = "tool",
-                        content = toolOutput
+                        content = toolOutput,
+                        toolCallId = call.id ?: "call_$idx"
                     )
                 )
             }
@@ -184,9 +284,13 @@ class AssistantService(
         )
         conversationRepository.appendMessage(convId, currentUser.userId, assistantMsg)
 
+        val activeModel = settingsStore?.toDto()?.let { cfg ->
+            if (cfg.provider == org.example.project.dto.AssistantProviderType.CHATGPT_OAUTH) cfg.oauthModel else cfg.model
+        } ?: settings.model
+
         return AssistantChatResponseDto(
             reply = replyText,
-            model = settings.model,
+            model = activeModel,
             toolUsed = toolUsedStr,
             draft = preparedDraft,
             conversationId = convId
@@ -339,12 +443,18 @@ class AssistantService(
             createdDemandNumber != null -> "DEMANDS"
             draft.actions.any { it.kind == AssistantActionKind.CREATE_TASK } -> "TASKS"
             draft.actions.any { it.kind == AssistantActionKind.CREATE_PROJECT } -> "PROJECTS"
+            draft.actions.any { it.kind == AssistantActionKind.CREATE_DOCUMENT } -> "DOCUMENTS"
+            draft.actions.any { it.kind == AssistantActionKind.CREATE_PRODUCTION_ORDER } -> "PRODUCTION"
+            draft.actions.any { it.kind == AssistantActionKind.APPROVAL_DECISION } -> "APPROVALS"
             createdNomenclatureCount > 0 || draft.actions.any {
                 it.kind == AssistantActionKind.CREATE_WAREHOUSE ||
                     it.kind == AssistantActionKind.CREATE_LOCATION ||
-                    it.kind == AssistantActionKind.CREATE_RESERVATION
+                    it.kind == AssistantActionKind.CREATE_RESERVATION ||
+                    it.kind == AssistantActionKind.CREATE_RECEIPT ||
+                    it.kind == AssistantActionKind.CREATE_ISSUE ||
+                    it.kind == AssistantActionKind.CREATE_TRANSFER
             } -> "WMS"
-            createdSupplierId != null -> "SUPPLIERS"
+            createdSupplierId != null || draft.actions.any { it.kind == AssistantActionKind.CREATE_SUPPLIER_CLAIM } -> "SUPPLIERS"
             else -> null
         }
 
@@ -483,6 +593,199 @@ class AssistantService(
                 )
                 erpEventBus?.publish(ErpEventDomain.WMS, "RESERVATION_CREATED", res.id)
                 "Создан резерв #${res.id} (${res.quantity} шт.)"
+            }
+
+            AssistantActionKind.CREATE_RECEIPT -> {
+                val svc = receiptService ?: throw ValidationException("Сервис приёмок недоступен")
+                val whId = p["warehouseId"]?.toLongOrNull()
+                    ?: throw ValidationException("Не удалось определить склад для приёмки")
+                val locId = p["locationId"]?.toLongOrNull()
+                    ?: throw ValidationException("Не удалось определить ячейку для приёмки")
+                val nomId = p["nomenclatureId"]?.toLongOrNull()
+                    ?: throw ValidationException("Не удалось определить номенклатуру для приёмки")
+                val qty = normalizeQty(p["quantity"] ?: "1")
+                val sourceType = p["sourceType"]?.let { runCatching { ReceiptSourceType.valueOf(it.uppercase()) }.getOrNull() }
+                    ?: ReceiptSourceType.INVOICE
+                val receipt = svc.createReceipt(
+                    CreateReceiptRequest(
+                        sourceType = sourceType,
+                        sourceRef = p["sourceRef"]?.trim()?.takeIf { it.isNotEmpty() },
+                        sourceDocumentNo = p["sourceDocumentNo"]?.trim()?.takeIf { it.isNotEmpty() },
+                        sourceDocumentDate = p["sourceDocumentDate"]?.trim()?.takeIf { it.isNotEmpty() },
+                        purchaseOrderId = p["purchaseOrderId"]?.toLongOrNull(),
+                        warehouseId = whId,
+                        note = p["note"]?.trim()?.takeIf { it.isNotEmpty() },
+                        lines = listOf(
+                            ReceiptLineInput(
+                                lineNo = 1,
+                                nomenclatureId = nomId,
+                                expectedQuantity = qty,
+                                receivedQuantity = p["receivedQuantity"]?.takeIf { it.isNotBlank() }?.let { normalizeQty(it) },
+                                locationId = locId,
+                                note = p["note"]?.trim()?.takeIf { it.isNotEmpty() }
+                            )
+                        )
+                    ),
+                    currentUser
+                )
+                erpEventBus?.publish(ErpEventDomain.WMS, "RECEIPT_CREATED", receipt.id)
+                "Создан черновик приёмки ${receipt.number} ($qty шт.)"
+            }
+
+            AssistantActionKind.CREATE_ISSUE -> {
+                val svc = wmsIssueService ?: throw ValidationException("Сервис выдач недоступен")
+                val whId = p["warehouseId"]?.toLongOrNull()
+                    ?: throw ValidationException("Не удалось определить склад для выдачи")
+                val nomId = p["nomenclatureId"]?.toLongOrNull()
+                    ?: throw ValidationException("Не удалось определить номенклатуру для выдачи")
+                val qty = normalizeQty(p["quantity"] ?: "1")
+                val projectId = p["projectId"]?.toLongOrNull()
+                val taskId = p["taskId"]?.toLongOrNull()
+                val reasonType = when {
+                    projectId != null -> ReservationReasonType.PROJECT
+                    taskId != null -> ReservationReasonType.DEPARTMENT_TASK
+                    else -> ReservationReasonType.STOCKPILE
+                }
+                val resp = svc.createIssue(
+                    CreateIssueOrderRequest(
+                        warehouseId = whId,
+                        reasonType = reasonType,
+                        projectId = projectId,
+                        taskId = taskId,
+                        reasonNote = p["note"]?.trim()?.takeIf { it.isNotEmpty() },
+                        note = p["note"]?.trim()?.takeIf { it.isNotEmpty() },
+                        lines = listOf(IssueLineInput(lineNo = 1, nomenclatureId = nomId, requestedQuantity = qty)),
+                        idempotencyKey = "assistant-issue-${UUID.randomUUID()}"
+                    ),
+                    currentUser
+                )
+                if (resp.status.value !in 200..299) {
+                    throw ValidationException("Не удалось создать выдачу: HTTP ${resp.status.value}")
+                }
+                val createdId = runCatching {
+                    json.parseToJsonElement(resp.body).jsonObject["data"]?.jsonObject?.get("id")?.jsonPrimitive?.content?.toLongOrNull()
+                }.getOrNull()
+                erpEventBus?.publish(ErpEventDomain.WMS, "ISSUE_CREATED", createdId)
+                "Создана выдача со склада${createdId?.let { " #$it" }.orEmpty()} ($qty шт.)"
+            }
+
+            AssistantActionKind.CREATE_TRANSFER -> {
+                val svc = wmsTransferService ?: throw ValidationException("Сервис перемещений недоступен")
+                val fromWhId = p["fromWarehouseId"]?.toLongOrNull()
+                    ?: throw ValidationException("Не указан склад-отправитель")
+                val fromLocId = p["fromLocationId"]?.toLongOrNull()
+                    ?: throw ValidationException("Не указана ячейка-отправитель")
+                val toWhId = p["toWarehouseId"]?.toLongOrNull() ?: fromWhId
+                val toLocId = p["toLocationId"]?.toLongOrNull()
+                    ?: throw ValidationException("Не указана ячейка-получатель")
+                val nomId = p["nomenclatureId"]?.toLongOrNull()
+                    ?: throw ValidationException("Не удалось определить номенклатуру для перемещения")
+                val qty = normalizeQty(p["quantity"] ?: "1")
+                val kind = if (fromWhId == toWhId) TransferKind.INTERNAL else TransferKind.INTER_WAREHOUSE
+                val resp = svc.create(
+                    CreateTransferRequest(
+                        kind = kind,
+                        fromWarehouseId = fromWhId,
+                        fromLocationId = fromLocId,
+                        toWarehouseId = toWhId,
+                        toLocationId = toLocId,
+                        nomenclatureId = nomId,
+                        quantity = qty,
+                        note = p["note"]?.trim()?.takeIf { it.isNotEmpty() },
+                        idempotencyKey = "assistant-transfer-${UUID.randomUUID()}"
+                    ),
+                    currentUser
+                )
+                if (resp.status.value !in 200..299) {
+                    throw ValidationException("Не удалось создать перемещение: HTTP ${resp.status.value}")
+                }
+                val createdId = runCatching {
+                    json.parseToJsonElement(resp.body).jsonObject["data"]?.jsonObject?.get("id")?.jsonPrimitive?.content?.toLongOrNull()
+                }.getOrNull()
+                erpEventBus?.publish(ErpEventDomain.WMS, "TRANSFER_CREATED", createdId)
+                "Создано перемещение${createdId?.let { " #$it" }.orEmpty()} ($qty шт.)"
+            }
+
+            AssistantActionKind.CREATE_SUPPLIER_CLAIM -> {
+                val svc = supplierClaimService ?: throw ValidationException("Сервис претензий поставщику недоступен")
+                val supplierId = p["supplierId"]?.toLongOrNull()
+                    ?: throw ValidationException("Не удалось определить поставщика для претензии")
+                val claimType = p["claimType"]?.let { runCatching { SupplierClaimType.valueOf(it.uppercase()) }.getOrNull() }
+                    ?: SupplierClaimType.OTHER
+                val description = p["description"]?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: throw ValidationException("Не указано описание претензии")
+                val claim = svc.create(
+                    CreateSupplierClaimRequest(
+                        supplierId = supplierId,
+                        purchaseOrderId = p["purchaseOrderId"]?.toLongOrNull(),
+                        receiptId = p["receiptId"]?.toLongOrNull(),
+                        claimType = claimType,
+                        description = description,
+                        claimAmount = p["claimAmount"]?.trim()?.takeIf { it.isNotEmpty() } ?: "0",
+                        currency = p["currency"]?.trim()?.takeIf { it.isNotEmpty() } ?: "RUB"
+                    ),
+                    currentUser
+                )
+                erpEventBus?.publish(ErpEventDomain.SUPPLIER, "CLAIM_CREATED", claim.id)
+                "Создана претензия поставщику ${claim.number}"
+            }
+
+            AssistantActionKind.CREATE_DOCUMENT -> {
+                val svc = documentService ?: throw ValidationException("Сервис документов недоступен")
+                val name = p["name"]?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: throw ValidationException("Не указано название документа")
+                val docType = p["docType"]?.let { runCatching { DocumentType.valueOf(it.uppercase()) }.getOrNull() }
+                    ?: DocumentType.OTHER
+                val doc = svc.create(
+                    CreateDocumentRequest(
+                        name = name,
+                        docType = docType,
+                        description = p["description"]?.trim()?.takeIf { it.isNotEmpty() },
+                        ownerId = currentUser.userId
+                    ),
+                    currentUser
+                )
+                "Создан документ ${doc.number}: ${doc.name}"
+            }
+
+            AssistantActionKind.CREATE_PRODUCTION_ORDER -> {
+                val projectId = p["projectId"]?.toLongOrNull()
+                    ?: throw ValidationException("Не указан projectId для производственного заказа")
+                val modelId = p["productModelId"]?.toLongOrNull()
+                    ?: throw ValidationException("Не указан productModelId для производственного заказа")
+                val bomRevisionId = p["bomRevisionId"]?.toLongOrNull()
+                    ?: throw ValidationException("Не указан bomRevisionId для производственного заказа")
+                val qty = p["quantity"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                val order = productionService.create(
+                    CreateProductionOrderRequest(
+                        projectId = projectId,
+                        productModelId = modelId,
+                        bomRevisionId = bomRevisionId,
+                        plannedQuantity = qty,
+                        plannedStartAt = p["plannedStartAt"]?.trim()?.takeIf { it.isNotEmpty() },
+                        plannedEndAt = p["plannedEndAt"]?.trim()?.takeIf { it.isNotEmpty() },
+                        responsibleId = p["responsibleId"]?.toLongOrNull() ?: currentUser.userId,
+                        priority = p["priority"]?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: "NORMAL"
+                    ),
+                    currentUser
+                )
+                "Создан производственный заказ ${order.number} ($qty шт.)"
+            }
+
+            AssistantActionKind.APPROVAL_DECISION -> {
+                val svc = approvalService ?: throw ValidationException("Сервис согласований недоступен")
+                val routeId = p["routeId"]?.toLongOrNull()
+                    ?: throw ValidationException("Не указан routeId маршрута согласования")
+                val decisionStr = p["decision"]?.trim()?.uppercase()
+                    ?: throw ValidationException("Не указано решение (APPROVE / REJECT / RETURN)")
+                val decision = runCatching { ApprovalDecision.valueOf(decisionStr) }.getOrNull()
+                    ?: throw ValidationException("Некорректное решение: $decisionStr")
+                val comment = p["comment"]?.trim()?.takeIf { it.isNotEmpty() }
+                if ((decision == ApprovalDecision.REJECT || decision == ApprovalDecision.RETURN) && comment == null) {
+                    throw ValidationException("Для отклонения или возврата нужен комментарий")
+                }
+                val route = svc.decide(routeId, SubmitApprovalDecisionRequest(decision, comment), currentUser)
+                "Решение по согласованию #${route.id}: ${decision.name} (статус: ${route.status.name})"
             }
         }
     }
@@ -661,6 +964,230 @@ class AssistantService(
                         "note" to "Комментарий/основание"
                     ),
                     required = listOf("actionKind")
+                )
+            )
+        }
+
+        if (bomService != null && currentUser.hasPermission("bom", "read_any")) {
+            list.add(
+                toolDef(
+                    name = "bom_models",
+                    description = "Список моделей изделий и их ревизий BOM.",
+                    props = mapOf("modelId" to "ID модели для получения списка ревизий (необязательно)"),
+                    required = emptyList()
+                )
+            )
+            list.add(
+                toolDef(
+                    name = "bom_where_used",
+                    description = "Применяемость (Where-Used): в каких моделях и ревизиях BOM используется компонент.",
+                    props = mapOf("nomenclatureId" to "ID номенклатуры"),
+                    required = listOf("nomenclatureId")
+                )
+            )
+        }
+        if (receiptService != null && currentUser.hasPermission("wms", "read")) {
+            list.add(
+                toolDef(
+                    name = "wms_receipts",
+                    description = "Список приёмок на склад (статусы, основание, склад, строки).",
+                    props = mapOf("limit" to "Макс. число записей (по умолчанию 15)"),
+                    required = emptyList()
+                )
+            )
+        }
+        if (wmsIssueService != null && currentUser.hasPermission("wms", "read")) {
+            list.add(
+                toolDef(
+                    name = "wms_issues",
+                    description = "Список выдач материалов со склада.",
+                    props = mapOf("limit" to "Макс. число записей (по умолчанию 15)"),
+                    required = emptyList()
+                )
+            )
+        }
+        if (wmsTransferService != null && currentUser.hasPermission("wms", "read")) {
+            list.add(
+                toolDef(
+                    name = "wms_transfers",
+                    description = "Список перемещений между ячейками и складами.",
+                    props = mapOf("limit" to "Макс. число записей (по умолчанию 15)"),
+                    required = emptyList()
+                )
+            )
+        }
+        if (documentService != null && (currentUser.hasPermission("documents", "read") || currentUser.hasPermission("documents", "read_any"))) {
+            list.add(
+                toolDef(
+                    name = "documents_list",
+                    description = "Список документов DMS (номер, название, тип, статус, доступ).",
+                    props = mapOf("query" to "Фильтр по названию/номеру (необязательно)"),
+                    required = emptyList()
+                )
+            )
+        }
+        if (approvalService != null) {
+            list.add(
+                toolDef(
+                    name = "approval_templates",
+                    description = "Шаблоны маршрутов согласования в ERP.",
+                    props = mapOf("targetType" to "Тип объекта (DEMAND, DOCUMENT, PURCHASE_ORDER и т.д., необязательно)"),
+                    required = emptyList()
+                )
+            )
+        }
+        if (supplierClaimService != null && currentUser.hasPermission("suppliers", "read_any")) {
+            list.add(
+                toolDef(
+                    name = "supplier_claims",
+                    description = "Список рекламаций (претензий) поставщикам.",
+                    props = mapOf(),
+                    required = emptyList()
+                )
+            )
+        }
+        if (supplierInvoiceService != null && (currentUser.hasPermission("invoices", "read") || currentUser.hasPermission("invoices", "manage"))) {
+            list.add(
+                toolDef(
+                    name = "supplier_invoices",
+                    description = "Список счетов поставщиков.",
+                    props = mapOf(),
+                    required = emptyList()
+                )
+            )
+        }
+        if (auditService != null && currentUser.hasPermission("audit", "read")) {
+            list.add(
+                toolDef(
+                    name = "audit_log",
+                    description = "Последние записи журнала аудита действий в ERP.",
+                    props = mapOf(
+                        "entityType" to "Тип сущности (необязательно)",
+                        "action" to "Действие (необязательно)"
+                    ),
+                    required = emptyList()
+                )
+            )
+        }
+
+        if (receiptService != null && (currentUser.hasPermission("wms", "create") || currentUser.hasPermission("wms", "receive"))) {
+            list.add(
+                toolDef(
+                    name = "prepare_receipt_draft",
+                    description = "Подготовить черновик приёмки на склад (требует подтверждения пользователем). Автоматически подбирает склад/ячейку и номенклатуру, если не переданы ID.",
+                    props = mapOf(
+                        "nomenclature" to "Код или название номенклатуры (обязательно)",
+                        "quantity" to "Ожидаемое количество",
+                        "sourceDocumentNo" to "Номер счёта / накладной / УПД",
+                        "sourceDocumentDate" to "Дата документа-основания (YYYY-MM-DD)",
+                        "sourceType" to "Тип основания: INVOICE, PURCHASE_ORDER, DELIVERY_NOTE, RETURN, TRANSFER, INITIAL_STOCK, OTHER",
+                        "warehouseCode" to "Код или название склада (необязательно)",
+                        "locationCode" to "Код ячейки приёмки (необязательно)",
+                        "purchaseOrderId" to "ID заказа поставщику (необязательно)",
+                        "note" to "Примечание"
+                    ),
+                    required = listOf("nomenclature", "quantity")
+                )
+            )
+        }
+
+        if (wmsIssueService != null && (currentUser.hasPermission("wms", "issue") || currentUser.hasPermission("wms", "create"))) {
+            list.add(
+                toolDef(
+                    name = "prepare_issue_draft",
+                    description = "Подготовить черновик выдачи материалов со склада (требует подтверждения пользователем).",
+                    props = mapOf(
+                        "nomenclature" to "Код или название номенклатуры",
+                        "quantity" to "Запрашиваемое количество",
+                        "warehouseCode" to "Код или название склада (необязательно)",
+                        "projectId" to "ID проекта (необязательно)",
+                        "taskId" to "ID задачи (необязательно)",
+                        "note" to "Основание/примечание"
+                    ),
+                    required = listOf("nomenclature", "quantity")
+                )
+            )
+        }
+
+        if (wmsTransferService != null && (currentUser.hasPermission("wms", "transfer") || currentUser.hasPermission("wms", "create"))) {
+            list.add(
+                toolDef(
+                    name = "prepare_transfer_draft",
+                    description = "Подготовить черновик перемещения товара между ячейками или складами (требует подтверждения пользователем).",
+                    props = mapOf(
+                        "nomenclature" to "Код или название номенклатуры",
+                        "quantity" to "Количество для перемещения",
+                        "fromLocationCode" to "Код ячейки-отправителя (необязательно — подберётся по остатку)",
+                        "toLocationCode" to "Код ячейки-получателя",
+                        "toWarehouseCode" to "Код склада-получателя (необязательно)",
+                        "note" to "Примечание"
+                    ),
+                    required = listOf("nomenclature", "quantity", "toLocationCode")
+                )
+            )
+        }
+
+        if (supplierClaimService != null && (currentUser.hasPermission("suppliers", "create") || currentUser.hasPermission("suppliers", "update"))) {
+            list.add(
+                toolDef(
+                    name = "prepare_supplier_claim_draft",
+                    description = "Подготовить черновик претензии поставщику (требует подтверждения пользователем).",
+                    props = mapOf(
+                        "supplier" to "Название или ИНН поставщика",
+                        "claimType" to "Тип: SHORTAGE, DEFECT, DELAY, PRICE_MISMATCH, OTHER",
+                        "description" to "Описание претензии",
+                        "claimAmount" to "Сумма претензии (по умолчанию 0)",
+                        "purchaseOrderId" to "ID заказа поставщику (необязательно)",
+                        "receiptId" to "ID приёмки (необязательно)"
+                    ),
+                    required = listOf("supplier", "description")
+                )
+            )
+        }
+
+        if (documentService != null && currentUser.hasPermission("documents", "create")) {
+            list.add(
+                toolDef(
+                    name = "prepare_document_draft",
+                    description = "Подготовить черновик нового документа в DMS (требует подтверждения пользователем).",
+                    props = mapOf(
+                        "name" to "Название документа",
+                        "docType" to "Тип: TECHNICAL_SPECIFICATION, CONTRACT, INVOICE, COMMERCIAL_OFFER, ORDER, WAYBILL, ACT, REPORT, MEMO, OTHER",
+                        "description" to "Описание документа"
+                    ),
+                    required = listOf("name")
+                )
+            )
+        }
+
+        if (currentUser.hasPermission("production", "create")) {
+            list.add(
+                toolDef(
+                    name = "prepare_production_order_draft",
+                    description = "Подготовить черновик производственного заказа (требует подтверждения пользователем).",
+                    props = mapOf(
+                        "projectId" to "ID проекта",
+                        "productModelId" to "ID модели изделия",
+                        "bomRevisionId" to "ID ревизии BOM",
+                        "quantity" to "Плановое количество",
+                        "priority" to "Приоритет: LOW, NORMAL, HIGH, CRITICAL"
+                    ),
+                    required = listOf("projectId", "productModelId", "bomRevisionId", "quantity")
+                )
+            )
+        }
+
+        if (approvalService != null && currentUser.hasPermission("approvals", "decide")) {
+            list.add(
+                toolDef(
+                    name = "prepare_approval_decision_draft",
+                    description = "Подготовить черновик решения по маршруту согласования (APPROVE, REJECT или RETURN, требует подтверждения пользователем).",
+                    props = mapOf(
+                        "routeId" to "ID маршрута согласования",
+                        "decision" to "APPROVE, REJECT или RETURN",
+                        "comment" to "Комментарий (обязателен для REJECT и RETURN)"
+                    ),
+                    required = listOf("routeId", "decision")
                 )
             )
         }
@@ -850,6 +1377,212 @@ class AssistantService(
                 "prepare_task_draft" -> buildTaskDraft(args)
                 "prepare_project_draft" -> buildProjectDraft(args)
                 "prepare_wms_action_draft" -> buildWmsActionDraft(args, currentUser)
+                "bom_models" -> {
+                    val svc = bomService ?: return """{"error":"Сервис BOM недоступен"}""" to null
+                    val modelId = args["modelId"]?.jsonPrimitive?.content?.toLongOrNull()
+                    if (modelId != null) {
+                        val revs = svc.listRevisions(modelId, currentUser).take(20)
+                        buildJsonObject {
+                            put("modelId", modelId)
+                            put("revisions", buildJsonArray {
+                                revs.forEach { r ->
+                                    add(buildJsonObject {
+                                        put("id", r.id)
+                                        put("revisionNumber", r.revisionNumber)
+                                        put("status", r.status.name)
+                                    })
+                                }
+                            })
+                        }.toString() to null
+                    } else {
+                        val models = svc.listProductModels(currentUser).take(20)
+                        buildJsonObject {
+                            put("models", buildJsonArray {
+                                models.forEach { m ->
+                                    add(buildJsonObject {
+                                        put("id", m.id)
+                                        put("code", m.code)
+                                        put("name", m.name)
+                                        put("status", m.status.name)
+                                    })
+                                }
+                            })
+                        }.toString() to null
+                    }
+                }
+                "bom_where_used" -> {
+                    val svc = bomService ?: return """{"error":"Сервис BOM недоступен"}""" to null
+                    val nomId = args["nomenclatureId"]?.jsonPrimitive?.content?.toLongOrNull()
+                        ?: return """{"error":"Укажите nomenclatureId"}""" to null
+                    val used = svc.whereUsed(nomId, currentUser).take(20)
+                    buildJsonObject {
+                        put("nomenclatureId", nomId)
+                        put("items", buildJsonArray {
+                            used.forEach { u ->
+                                add(buildJsonObject {
+                                    put("modelCode", u.modelCode)
+                                    put("revisionNumber", u.revisionNumber)
+                                    put("quantity", u.quantity)
+                                    put("unit", u.unit)
+                                })
+                            }
+                        })
+                    }.toString() to null
+                }
+                "wms_receipts" -> {
+                    val svc = receiptService ?: return """{"error":"Сервис приёмок недоступен"}""" to null
+                    val limit = args["limit"]?.jsonPrimitive?.content?.toIntOrNull()?.coerceIn(1, 30) ?: 15
+                    val items = svc.listReceipts(null, null, null, currentUser).take(limit)
+                    buildJsonObject {
+                        put("count", items.size)
+                        put("receipts", buildJsonArray {
+                            items.forEach { r ->
+                                add(buildJsonObject {
+                                    put("id", r.id)
+                                    put("number", r.number)
+                                    put("status", r.status.name)
+                                    put("sourceType", r.sourceType.name)
+                                    r.sourceDocumentNo?.let { put("sourceDocumentNo", it) }
+                                    put("linesCount", r.lines.size)
+                                })
+                            }
+                        })
+                    }.toString() to null
+                }
+                "wms_issues" -> {
+                    val svc = wmsIssueService ?: return """{"error":"Сервис выдач недоступен"}""" to null
+                    val limit = args["limit"]?.jsonPrimitive?.content?.toIntOrNull()?.coerceIn(1, 30) ?: 15
+                    val items = svc.listIssues(null, null, currentUser).take(limit)
+                    buildJsonObject {
+                        put("count", items.size)
+                        put("issues", buildJsonArray {
+                            items.forEach { i ->
+                                add(buildJsonObject {
+                                    put("id", i.id)
+                                    put("number", i.number)
+                                    put("status", i.status.name)
+                                    put("linesCount", i.lines.size)
+                                })
+                            }
+                        })
+                    }.toString() to null
+                }
+                "wms_transfers" -> {
+                    val svc = wmsTransferService ?: return """{"error":"Сервис перемещений недоступен"}""" to null
+                    val limit = args["limit"]?.jsonPrimitive?.content?.toIntOrNull()?.coerceIn(1, 30) ?: 15
+                    val items = svc.list(null, null, null, currentUser).take(limit)
+                    buildJsonObject {
+                        put("count", items.size)
+                        put("transfers", buildJsonArray {
+                            items.forEach { t ->
+                                add(buildJsonObject {
+                                    put("id", t.id)
+                                    put("number", t.number)
+                                    put("status", t.status.name)
+                                })
+                            }
+                        })
+                    }.toString() to null
+                }
+                "documents_list" -> {
+                    val svc = documentService ?: return """{"error":"Сервис документов недоступен"}""" to null
+                    val q = args["query"]?.jsonPrimitive?.content?.trim()?.lowercase().orEmpty()
+                    val docs = svc.list(currentUser)
+                        .filter { q.isEmpty() || it.name.lowercase().contains(q) || it.number.lowercase().contains(q) }
+                        .take(20)
+                    buildJsonObject {
+                        put("count", docs.size)
+                        put("documents", buildJsonArray {
+                            docs.forEach { d ->
+                                add(buildJsonObject {
+                                    put("id", d.id)
+                                    put("number", d.number)
+                                    put("title", d.name)
+                                    put("type", d.docType.name)
+                                    put("status", d.status.name)
+                                })
+                            }
+                        })
+                    }.toString() to null
+                }
+                "approval_templates" -> {
+                    val svc = approvalService ?: return """{"error":"Сервис согласований недоступен"}""" to null
+                    val t = args["targetType"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                    val tpls = svc.listTemplates(t, currentUser).take(20)
+                    buildJsonObject {
+                        put("count", tpls.size)
+                        put("templates", buildJsonArray {
+                            tpls.forEach { tpl ->
+                                add(buildJsonObject {
+                                    put("id", tpl.id)
+                                    put("code", tpl.code)
+                                    put("name", tpl.name)
+                                    put("targetType", tpl.targetType)
+                                })
+                            }
+                        })
+                    }.toString() to null
+                }
+                "supplier_claims" -> {
+                    val svc = supplierClaimService ?: return """{"error":"Сервис рекламаций недоступен"}""" to null
+                    val claims = svc.list(null, null, null, currentUser).take(20)
+                    buildJsonObject {
+                        put("count", claims.size)
+                        put("claims", buildJsonArray {
+                            claims.forEach { c ->
+                                add(buildJsonObject {
+                                    put("id", c.id)
+                                    put("number", c.number)
+                                    put("status", c.status.name)
+                                    put("supplierName", c.supplierName)
+                                })
+                            }
+                        })
+                    }.toString() to null
+                }
+                "supplier_invoices" -> {
+                    val svc = supplierInvoiceService ?: return """{"error":"Сервис счетов недоступен"}""" to null
+                    val invs = svc.list(null, null, null, currentUser).take(20)
+                    buildJsonObject {
+                        put("count", invs.size)
+                        put("invoices", buildJsonArray {
+                            invs.forEach { inv ->
+                                add(buildJsonObject {
+                                    put("id", inv.id)
+                                    put("number", inv.number)
+                                    put("status", inv.status.name)
+                                })
+                            }
+                        })
+                    }.toString() to null
+                }
+                "audit_log" -> {
+                    val svc = auditService ?: return """{"error":"Сервис аудита недоступен"}""" to null
+                    val entityType = args["entityType"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                    val action = args["action"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                    val logs = svc.list(entityType, action, null, 25, 0, currentUser)
+                    buildJsonObject {
+                        put("count", logs.size)
+                        put("entries", buildJsonArray {
+                            logs.forEach { e ->
+                                add(buildJsonObject {
+                                    put("action", e.action)
+                                    put("entityType", e.entityType)
+                                    put("entityId", e.entityId)
+                                    e.userName?.let { put("userName", it) }
+                                    put("createdAt", e.createdAt)
+                                })
+                            }
+                        })
+                    }.toString() to null
+                }
+                "prepare_receipt_draft" -> buildReceiptDraft(args, currentUser)
+                "prepare_issue_draft" -> buildIssueDraft(args, currentUser)
+                "prepare_transfer_draft" -> buildTransferDraft(args, currentUser)
+                "prepare_supplier_claim_draft" -> buildSupplierClaimDraft(args, currentUser)
+                "prepare_document_draft" -> buildDocumentDraft(args)
+                "prepare_production_order_draft" -> buildProductionOrderDraft(args)
+                "prepare_approval_decision_draft" -> buildApprovalDecisionDraft(args)
                 else -> """{"error":"Неизвестный инструмент: $name"}""" to null
             }
         } catch (e: ForbiddenException) {
@@ -962,6 +1695,222 @@ class AssistantService(
             summary = label,
             createDemand = false,
             actions = listOf(AssistantActionDto(kind = kind, label = label, params = params))
+        )
+        return """{"status":"draft_ready","draftId":"${draft.draftId}"}""" to draft
+    }
+
+    private fun buildReceiptDraft(args: JsonObject, currentUser: CurrentUser): Pair<String, AssistantDraftDto?> {
+        val nomQuery = args["nomenclature"]?.jsonPrimitive?.content?.trim().orEmpty()
+        val qty = normalizeQty(args["quantity"]?.jsonPrimitive?.content ?: "1")
+        val nom = wmsService.listNomenclature(currentUser).firstOrNull {
+            !it.archived && (it.code.equals(nomQuery, ignoreCase = true) || it.name.contains(nomQuery, ignoreCase = true))
+        } ?: return """{"error":"Номенклатура '$nomQuery' не найдена в WMS"}""" to null
+
+        val whCode = args["warehouseCode"]?.jsonPrimitive?.content?.trim()
+        val warehouses = wmsService.listWarehouses(currentUser)
+        val wh = warehouses.firstOrNull { w ->
+            whCode.isNullOrEmpty() || w.code.equals(whCode, ignoreCase = true) || w.name.contains(whCode, ignoreCase = true)
+        } ?: return """{"error":"Не найден подходящий склад для приёмки"}""" to null
+
+        val locCode = args["locationCode"]?.jsonPrimitive?.content?.trim()
+        val locations = wmsService.listLocations(wh.id, currentUser)
+        val loc = locations.firstOrNull { l ->
+            !locCode.isNullOrEmpty() && (l.code.equals(locCode, ignoreCase = true) || l.name.contains(locCode, ignoreCase = true))
+        } ?: locations.firstOrNull() ?: return """{"error":"На складе ${wh.code} нет ячеек хранения"}""" to null
+
+        val sourceDocNo = args["sourceDocumentNo"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }
+        val params = buildMap {
+            put("nomenclatureId", nom.id.toString())
+            put("nomenclatureName", nom.name)
+            put("quantity", qty)
+            put("warehouseId", wh.id.toString())
+            put("locationId", loc.id.toString())
+            put("sourceType", args["sourceType"]?.jsonPrimitive?.content?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: "INVOICE")
+            sourceDocNo?.let { put("sourceDocumentNo", it) }
+            args["sourceDocumentDate"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }?.let { put("sourceDocumentDate", it) }
+            args["purchaseOrderId"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }?.let { put("purchaseOrderId", it) }
+            args["note"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }?.let { put("note", it) }
+        }
+        val docSuffix = sourceDocNo?.let { " по док. №$it" }.orEmpty()
+        val label = "Создать приёмку: ${nom.name} ($qty ${nom.unit}) → ${wh.code}/${loc.code}$docSuffix"
+        val draft = AssistantDraftDto(
+            draftId = UUID.randomUUID().toString().take(8),
+            title = "Черновик приёмки на склад",
+            summary = label,
+            createDemand = false,
+            actions = listOf(AssistantActionDto(kind = AssistantActionKind.CREATE_RECEIPT, label = label, params = params))
+        )
+        return """{"status":"draft_ready","draftId":"${draft.draftId}"}""" to draft
+    }
+
+    private fun buildIssueDraft(args: JsonObject, currentUser: CurrentUser): Pair<String, AssistantDraftDto?> {
+        val nomQuery = args["nomenclature"]?.jsonPrimitive?.content?.trim().orEmpty()
+        val qty = normalizeQty(args["quantity"]?.jsonPrimitive?.content ?: "1")
+        val nom = wmsService.listNomenclature(currentUser).firstOrNull {
+            !it.archived && (it.code.equals(nomQuery, ignoreCase = true) || it.name.contains(nomQuery, ignoreCase = true))
+        } ?: return """{"error":"Номенклатура '$nomQuery' не найдена в WMS"}""" to null
+
+        val whCode = args["warehouseCode"]?.jsonPrimitive?.content?.trim()
+        val warehouses = wmsService.listWarehouses(currentUser)
+        val wh = warehouses.firstOrNull { w ->
+            whCode.isNullOrEmpty() || w.code.equals(whCode, ignoreCase = true) || w.name.contains(whCode, ignoreCase = true)
+        } ?: return """{"error":"Не найден склад для выдачи"}""" to null
+
+        val params = buildMap {
+            put("nomenclatureId", nom.id.toString())
+            put("quantity", qty)
+            put("warehouseId", wh.id.toString())
+            args["projectId"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }?.let { put("projectId", it) }
+            args["taskId"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }?.let { put("taskId", it) }
+            args["note"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }?.let { put("note", it) }
+        }
+        val label = "Выдать со склада ${wh.code}: ${nom.name} ($qty ${nom.unit})"
+        val draft = AssistantDraftDto(
+            draftId = UUID.randomUUID().toString().take(8),
+            title = "Черновик выдачи со склада",
+            summary = label,
+            createDemand = false,
+            actions = listOf(AssistantActionDto(kind = AssistantActionKind.CREATE_ISSUE, label = label, params = params))
+        )
+        return """{"status":"draft_ready","draftId":"${draft.draftId}"}""" to draft
+    }
+
+    private fun buildTransferDraft(args: JsonObject, currentUser: CurrentUser): Pair<String, AssistantDraftDto?> {
+        val nomQuery = args["nomenclature"]?.jsonPrimitive?.content?.trim().orEmpty()
+        val qty = normalizeQty(args["quantity"]?.jsonPrimitive?.content ?: "1")
+        val nom = wmsService.listNomenclature(currentUser).firstOrNull {
+            !it.archived && (it.code.equals(nomQuery, ignoreCase = true) || it.name.contains(nomQuery, ignoreCase = true))
+        } ?: return """{"error":"Номенклатура '$nomQuery' не найдена в WMS"}""" to null
+
+        val fromCode = args["fromLocationCode"]?.jsonPrimitive?.content?.trim()
+        val toCode = args["toLocationCode"]?.jsonPrimitive?.content?.trim().orEmpty()
+        val stock = wmsService.getStock(null, nom.id, currentUser)
+        val fromBal = stock.firstOrNull { b ->
+            val avail = b.availableQty.toDoubleOrNull() ?: 0.0
+            avail > 0.0 && (fromCode.isNullOrEmpty() || b.locationCode.equals(fromCode, ignoreCase = true))
+        } ?: return """{"error":"Не найден доступный остаток для перемещения"}""" to null
+
+        val toWhCode = args["toWarehouseCode"]?.jsonPrimitive?.content?.trim()
+        val warehouses = wmsService.listWarehouses(currentUser)
+        val toWh = warehouses.firstOrNull { w ->
+            if (toWhCode.isNullOrEmpty()) w.id == fromBal.warehouseId
+            else w.code.equals(toWhCode, ignoreCase = true) || w.name.contains(toWhCode, ignoreCase = true)
+        } ?: return """{"error":"Не найден склад-получатель"}""" to null
+
+        val toLoc = wmsService.listLocations(toWh.id, currentUser).firstOrNull {
+            it.code.equals(toCode, ignoreCase = true) || it.name.contains(toCode, ignoreCase = true)
+        } ?: return """{"error":"Не найдена ячейка-получатель '$toCode'"}""" to null
+
+        val params = buildMap {
+            put("nomenclatureId", nom.id.toString())
+            put("quantity", qty)
+            put("fromWarehouseId", fromBal.warehouseId.toString())
+            put("fromLocationId", fromBal.locationId.toString())
+            put("toWarehouseId", toWh.id.toString())
+            put("toLocationId", toLoc.id.toString())
+            args["note"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }?.let { put("note", it) }
+        }
+        val label = "Переместить ${nom.name} ($qty ${nom.unit}): ${fromBal.locationCode} → ${toLoc.code}"
+        val draft = AssistantDraftDto(
+            draftId = UUID.randomUUID().toString().take(8),
+            title = "Черновик перемещения",
+            summary = label,
+            createDemand = false,
+            actions = listOf(AssistantActionDto(kind = AssistantActionKind.CREATE_TRANSFER, label = label, params = params))
+        )
+        return """{"status":"draft_ready","draftId":"${draft.draftId}"}""" to draft
+    }
+
+    private fun buildSupplierClaimDraft(args: JsonObject, currentUser: CurrentUser): Pair<String, AssistantDraftDto?> {
+        val supQuery = args["supplier"]?.jsonPrimitive?.content?.trim().orEmpty()
+        val supplier = findSupplierMatch(supQuery, supQuery, currentUser)
+            ?: return """{"error":"Поставщик '$supQuery' не найден"}""" to null
+        val description = args["description"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return """{"error":"Не указано описание претензии"}""" to null
+        val claimType = args["claimType"]?.jsonPrimitive?.content?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: "OTHER"
+        val params = buildMap {
+            put("supplierId", supplier.id.toString())
+            put("claimType", claimType)
+            put("description", description)
+            args["claimAmount"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }?.let { put("claimAmount", it) }
+            args["purchaseOrderId"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }?.let { put("purchaseOrderId", it) }
+            args["receiptId"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }?.let { put("receiptId", it) }
+        }
+        val label = "Претензия поставщику ${supplier.name}: $claimType"
+        val draft = AssistantDraftDto(
+            draftId = UUID.randomUUID().toString().take(8),
+            title = "Черновик претензии поставщику",
+            summary = description,
+            createDemand = false,
+            actions = listOf(AssistantActionDto(kind = AssistantActionKind.CREATE_SUPPLIER_CLAIM, label = label, params = params))
+        )
+        return """{"status":"draft_ready","draftId":"${draft.draftId}"}""" to draft
+    }
+
+    private fun buildDocumentDraft(args: JsonObject): Pair<String, AssistantDraftDto?> {
+        val name = args["name"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return """{"error":"Не указано название документа"}""" to null
+        val docType = args["docType"]?.jsonPrimitive?.content?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: "OTHER"
+        val params = buildMap {
+            put("name", name)
+            put("docType", docType)
+            args["description"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }?.let { put("description", it) }
+        }
+        val label = "Создать документ ($docType): $name"
+        val draft = AssistantDraftDto(
+            draftId = UUID.randomUUID().toString().take(8),
+            title = "Черновик документа DMS",
+            summary = label,
+            createDemand = false,
+            actions = listOf(AssistantActionDto(kind = AssistantActionKind.CREATE_DOCUMENT, label = label, params = params))
+        )
+        return """{"status":"draft_ready","draftId":"${draft.draftId}"}""" to draft
+    }
+
+    private fun buildProductionOrderDraft(args: JsonObject): Pair<String, AssistantDraftDto?> {
+        val projectId = args["projectId"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return """{"error":"Не указан projectId"}""" to null
+        val modelId = args["productModelId"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return """{"error":"Не указан productModelId"}""" to null
+        val bomRevId = args["bomRevisionId"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return """{"error":"Не указан bomRevisionId"}""" to null
+        val qty = args["quantity"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() } ?: "1"
+        val params = buildMap {
+            put("projectId", projectId)
+            put("productModelId", modelId)
+            put("bomRevisionId", bomRevId)
+            put("quantity", qty)
+            args["priority"]?.jsonPrimitive?.content?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }?.let { put("priority", it) }
+        }
+        val label = "Создать производственный заказ (проект #$projectId, модель #$modelId, $qty шт.)"
+        val draft = AssistantDraftDto(
+            draftId = UUID.randomUUID().toString().take(8),
+            title = "Черновик производственного заказа",
+            summary = label,
+            createDemand = false,
+            actions = listOf(AssistantActionDto(kind = AssistantActionKind.CREATE_PRODUCTION_ORDER, label = label, params = params))
+        )
+        return """{"status":"draft_ready","draftId":"${draft.draftId}"}""" to draft
+    }
+
+    private fun buildApprovalDecisionDraft(args: JsonObject): Pair<String, AssistantDraftDto?> {
+        val routeId = args["routeId"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return """{"error":"Не указан routeId"}""" to null
+        val decision = args["decision"]?.jsonPrimitive?.content?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+            ?: return """{"error":"Не указано decision (APPROVE / REJECT / RETURN)"}""" to null
+        val comment = args["comment"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }
+        val params = buildMap {
+            put("routeId", routeId)
+            put("decision", decision)
+            comment?.let { put("comment", it) }
+        }
+        val label = "Согласование #$routeId: $decision${comment?.let { " ($it)" }.orEmpty()}"
+        val draft = AssistantDraftDto(
+            draftId = UUID.randomUUID().toString().take(8),
+            title = "Черновик решения по согласованию",
+            summary = label,
+            createDemand = false,
+            actions = listOf(AssistantActionDto(kind = AssistantActionKind.APPROVAL_DECISION, label = label, params = params))
         )
         return """{"status":"draft_ready","draftId":"${draft.draftId}"}""" to draft
     }

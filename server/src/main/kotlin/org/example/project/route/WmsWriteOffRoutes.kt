@@ -9,6 +9,7 @@ import org.example.project.dto.*
 import org.example.project.exception.ValidationException
 import org.example.project.plugins.RequireAuthPlugin
 import org.example.project.plugins.currentUser
+import org.example.project.realtime.respondCommand
 import org.example.project.service.WmsWriteOffService
 
 // Ответы команд возвращаются как сохранённое JSON-тело (idempotency replay),
@@ -20,7 +21,7 @@ fun Route.wmsWriteOffRoutes(wmsWriteOffService: WmsWriteOffService) {
         post {
             val request = call.receive<CreateWriteOffRequest>()
             val result = wmsWriteOffService.create(request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         get {
@@ -51,7 +52,7 @@ fun Route.wmsWriteOffRoutes(wmsWriteOffService: WmsWriteOffService) {
                 ?: throw ValidationException("Invalid write-off id")
             val request = call.receive<WriteOffActionRequest>()
             val result = wmsWriteOffService.post(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
 
         post("/{id}/cancel") {
@@ -59,7 +60,7 @@ fun Route.wmsWriteOffRoutes(wmsWriteOffService: WmsWriteOffService) {
                 ?: throw ValidationException("Invalid write-off id")
             val request = call.receive<CancelWriteOffRequest>()
             val result = wmsWriteOffService.cancel(id, request, call.currentUser())
-            call.respondText(result.body, ContentType.Application.Json, result.status)
+            call.respondCommand(result.status, result.body, result.replayed)
         }
     }
 

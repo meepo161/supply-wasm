@@ -21,6 +21,7 @@ fun ProjectsScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
+    var showContracts by remember { mutableStateOf(state.requestedContract != null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var showSpecification by remember(state.selectedProject?.id) { mutableStateOf(false) }
 
@@ -107,8 +108,12 @@ fun ProjectsScreen(
                 }
             )
         }
+    } else if (showContracts) {
+        ContractBoard(currentUser, state.projects, { showContracts = false }, viewModel::loadProjects,
+            viewModel::selectProject, modifier, state.requestedContract) { viewModel.requestContract(null) }
     } else {
         ProjectListScreen(
+            onContracts = { showContracts = true },
             projects = state.projects,
             isLoading = state.isLoading,
             error = state.error,

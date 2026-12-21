@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
@@ -39,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -61,7 +64,14 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 val CHAT_REACTION_EMOJIS = listOf("👍", "❤️", "✅", "👀", "🎉")
 
 @Composable
-fun formattedChatText(content: String, highlight: String? = null): AnnotatedString = buildAnnotatedString {
+fun formattedChatText(
+    content: String,
+    highlight: String? = null,
+    codeBackground: Color = MaterialTheme.colorScheme.surfaceVariant,
+    codeColor: Color = Color.Unspecified,
+    highlightBackground: Color = MaterialTheme.colorScheme.tertiaryContainer,
+    highlightColor: Color = MaterialTheme.colorScheme.onTertiaryContainer
+): AnnotatedString = buildAnnotatedString {
     val query = highlight?.trim().orEmpty()
     parseChatFormatting(content).forEach { segment ->
         val style = when (segment.kind) {
@@ -70,7 +80,8 @@ fun formattedChatText(content: String, highlight: String? = null): AnnotatedStri
             ChatTextKind.ITALIC -> SpanStyle(fontStyle = FontStyle.Italic)
             ChatTextKind.CODE -> SpanStyle(
                 fontFamily = FontFamily.Monospace,
-                background = MaterialTheme.colorScheme.surfaceVariant
+                background = codeBackground,
+                color = codeColor
             )
         }
         withStyle(style) {
@@ -85,7 +96,12 @@ fun formattedChatText(content: String, highlight: String? = null): AnnotatedStri
                         break
                     }
                     append(segment.text.substring(start, match))
-                    withStyle(SpanStyle(background = MaterialTheme.colorScheme.tertiaryContainer)) {
+                    withStyle(
+                        SpanStyle(
+                            background = highlightBackground,
+                            color = highlightColor
+                        )
+                    ) {
                         append(segment.text.substring(match, match + query.length))
                     }
                     start = match + query.length
@@ -114,7 +130,7 @@ fun PendingAttachmentRow(
                 Text(formatAttachmentSize(file.bytes.size.toLong()), style = MaterialTheme.typography.labelSmall)
             }
         }
-        TextButton(onClick = onRemove) { Text("Удалить") }
+        TextButton(onClick = onRemove) { Text("Убрать") }
     }
 }
 
@@ -146,7 +162,7 @@ fun DecodedImagePreview(
             contentDescription = "Предпросмотр изображения",
             contentScale = ContentScale.Fit,
             modifier = modifier
-                .fillMaxWidth()
+                .widthIn(max = 320.dp)
                 .heightIn(max = 240.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .clickable { lightboxOpen = true }
@@ -240,7 +256,7 @@ fun ChatReactionRow(
                             MaterialTheme.colorScheme.surfaceVariant
                         }
                     ) {
-                        Text(
+                        androidx.compose.material3.Text(
                             "${reaction.emoji} ${reaction.count}",
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -270,10 +286,10 @@ fun ChatReactionRow(
             if (canWrite && showAddButton) {
                 IconButton(
                     onClick = onPickerToggle,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(24.dp).semantics { contentDescription = "Добавить реакцию" },
                     interactionSource = interactionSource
                 ) {
-                    Text(
+                    androidx.compose.material3.Text(
                         text = "☺",
                         color = actionColor.copy(alpha = if (hovered || pickerOpen) 0.95f else 0.45f),
                         style = MaterialTheme.typography.titleSmall
@@ -284,7 +300,7 @@ fun ChatReactionRow(
         if (canWrite && pickerOpen) {
             Row {
                 CHAT_REACTION_EMOJIS.forEach { emoji ->
-                    Text(
+                    androidx.compose.material3.Text(
                         emoji,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier
