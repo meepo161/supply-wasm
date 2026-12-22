@@ -58,7 +58,9 @@ fun NotificationScreen(
     modifier: Modifier = Modifier,
     onOpenDemand: (Long) -> Unit = {},
     onOpenPurchaseOrder: (Long, String) -> Unit = { _, _ -> },
-    onOpenContract: (Long) -> Unit = {}
+    onOpenContract: (Long) -> Unit = {},
+    onOpenProject: (Long) -> Unit = {},
+    onOpenDocument: (Long) -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
     val unread = state.notifications.count { !it.isRead }
@@ -161,7 +163,9 @@ fun NotificationScreen(
                                 onOpenProjectChat,
                                 onOpenDemand,
                                 onOpenPurchaseOrder,
-                                onOpenContract
+                                onOpenContract,
+                                onOpenProject,
+                                onOpenDocument
                             )
                         }
                     )

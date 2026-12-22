@@ -64,4 +64,32 @@ actual object BrowserNotifications {
         } catch (_: Throwable) {
         }
     }
+
+    actual fun playSound() {
+        try {
+            js(
+                "(function() {" +
+                    " var AC = window.AudioContext || window.webkitAudioContext;" +
+                    " if (!AC) return;" +
+                    " var ctx = window.__erpAudioCtx || (window.__erpAudioCtx = new AC());" +
+                    " if (ctx.state === 'suspended') { ctx.resume().catch(function(){}); }" +
+                    " var now = ctx.currentTime;" +
+                    " function tone(freq, start, dur) {" +
+                    "   var osc = ctx.createOscillator();" +
+                    "   var gain = ctx.createGain();" +
+                    "   osc.type = 'sine';" +
+                    "   osc.frequency.setValueAtTime(freq, start);" +
+                    "   gain.gain.setValueAtTime(0.001, start);" +
+                    "   gain.gain.exponentialRampToValueAtTime(0.14, start + 0.015);" +
+                    "   gain.gain.exponentialRampToValueAtTime(0.001, start + dur);" +
+                    "   osc.connect(gain); gain.connect(ctx.destination);" +
+                    "   osc.start(start); osc.stop(start + dur + 0.02);" +
+                    " }" +
+                    " tone(587.33, now, 0.12);" +
+                    " tone(880.0, now + 0.11, 0.18);" +
+                    "})()"
+            )
+        } catch (_: Throwable) {
+        }
+    }
 }

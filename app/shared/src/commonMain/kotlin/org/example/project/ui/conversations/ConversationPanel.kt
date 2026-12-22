@@ -170,6 +170,19 @@ fun ConversationPanel(
             }
         }
     }
+    androidx.compose.runtime.DisposableEffect(viewModel, conversationKey, canWrite) {
+        val dispose = if (canWrite && viewModel != null) {
+            observeClipboardFilePaste(
+                onPicked = { viewModel.addPastedFile(it) },
+                onError = { viewModel.reportAttachmentError(it) },
+                existingFileCount = { viewModel.currentPendingFileCount() },
+                existingTotalBytes = { viewModel.currentPendingTotalBytes() }
+            )
+        } else {
+            null
+        }
+        onDispose { dispose?.invoke() }
+    }
     Column(
         modifier = modifier
             .fillMaxSize()

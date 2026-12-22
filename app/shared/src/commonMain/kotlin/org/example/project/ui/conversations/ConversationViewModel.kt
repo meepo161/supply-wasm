@@ -528,6 +528,29 @@ class ConversationViewModel(
         )
     }
 
+    fun currentPendingFileCount(): Int {
+        val selected = _uiState.value.selectedConversation ?: return 0
+        return localState.files(selected.localKey()).size
+    }
+
+    fun currentPendingTotalBytes(): Long {
+        val selected = _uiState.value.selectedConversation ?: return 0L
+        return localState.files(selected.localKey()).sumOf { it.bytes.size.toLong() }
+    }
+
+    fun addPastedFile(file: AttachmentFileData) {
+        val selected = _uiState.value.selectedConversation ?: return
+        if (!selected.canWrite || _uiState.value.messages.isSending || _uiState.value.messages.editingMessageId != null) {
+            return
+        }
+        addPendingFile(selected, selected.localKey(), file)
+    }
+
+    fun reportAttachmentError(error: String) {
+        val selected = _uiState.value.selectedConversation ?: return
+        showAttachmentError(selected, error)
+    }
+
     private fun addPendingFile(selected: ConversationDto, key: String, file: AttachmentFileData) {
         val currentFiles = localState.files(key)
         val validationError = validateAttachmentSelection(

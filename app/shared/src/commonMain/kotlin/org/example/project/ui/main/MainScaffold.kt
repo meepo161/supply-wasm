@@ -2,6 +2,7 @@ package org.example.project.ui.main
 
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
 import androidx.compose.ui.focus.FocusRequester
 import org.example.project.dto.hasPermission
 import androidx.compose.animation.core.animateFloatAsState
@@ -154,6 +155,7 @@ fun MainScaffold(
         )
     }
     val snackbarHostState = remember { SnackbarHostState() }
+    val appScope = androidx.compose.runtime.rememberCoroutineScope()
 
     val projectRepository: ProjectRepository = koinInject<ProjectRepository>().let { raw -> remember(raw) { DedupedProjectRepository(raw) } }
     val userRepository: UserRepository = koinInject<UserRepository>().let { raw -> remember(raw) { DedupedUserRepository(raw) } }
@@ -488,6 +490,65 @@ fun MainScaffold(
         }
     }
 
+    // Реактивные звуковые и всплывающие уведомления с прямым переходом к сущности.
+    androidx.compose.runtime.LaunchedEffect(notificationViewModel) {
+        var seenNotificationId = -1L
+        notificationViewModel.uiState.collect { state ->
+            if (state.isLoading) return@collect
+            val maxId = state.notifications.maxOfOrNull { it.id } ?: 0L
+            if (seenNotificationId == -1L) {
+                seenNotificationId = maxId
+                return@collect
+            }
+            val fresh = state.notifications.filter { !it.isRead && it.id > seenNotificationId }
+            if (fresh.isEmpty()) return@collect
+            seenNotificationId = maxId
+            val latest = fresh.maxByOrNull { it.id } ?: return@collect
+            val prefs = UserPreferencesStore.state.value
+            val isMention = latest.type.contains("MENTION", ignoreCase = true) || latest.title.contains("@")
+            if (prefs.mentionOnlyNotifications && !isMention) return@collect
+
+            if (prefs.soundNotifications) {
+                org.example.project.ui.home.BrowserNotifications.playSound()
+            }
+            val prefix = when {
+                latest.entityType.equals("CONVERSATION", ignoreCase = true) -> "Сообщение"
+                latest.entityType.equals("TASK", ignoreCase = true) -> "Задача"
+                latest.entityType.equals("PROJECT", ignoreCase = true) && latest.type.startsWith("CONTRACT_") -> "Договор"
+                latest.entityType.equals("PROJECT", ignoreCase = true) -> "Проект"
+                latest.entityType.equals("DEMAND", ignoreCase = true) -> "Заявка"
+                latest.entityType.equals("PURCHASE_ORDER", ignoreCase = true) -> "Заказ"
+                latest.entityType.equals("DOCUMENT", ignoreCase = true) -> "Документ"
+                else -> "Событие"
+            }
+            val messageText = "$prefix: ${latest.title.ifBlank { "Новое уведомление" }}"
+            if (org.example.project.ui.home.BrowserNotifications.isGranted()) {
+                org.example.project.ui.home.BrowserNotifications.show(messageText, "ERP «Авиаагрегат-Н»")
+            }
+            appScope.launch {
+                val res = snackbarHostState.showSnackbar(
+                    message = messageText,
+                    actionLabel = "Открыть",
+                    duration = androidx.compose.material3.SnackbarDuration.Long
+                )
+                if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                    notificationViewModel.markRead(latest)
+                    notificationViewModel.openNotification(
+                        notification = latest,
+                        onOpenTask = onOpenTask,
+                        onOpenConversation = onOpenConversation,
+                        onOpenProjectChat = onOpenProjectChat,
+                        onOpenDemand = onOpenDemand,
+                        onOpenPurchaseOrder = onOpenPurchaseOrder,
+                        onOpenContract = onOpenContract,
+                        onOpenProject = onOpenProject,
+                        onOpenDocument = onOpenDocument
+                    )
+                }
+            }
+        }
+    }
+
     // Адресная строка: состояние -> адрес (N-07).
     val wmsState = wmsViewModel?.uiState?.collectAsState()
     val openedNomenclatureId = wmsState?.value?.selectedNomenclature?.id
@@ -604,6 +665,8 @@ fun MainScaffold(
                     onToggleFavorite = { onToggleFavorite(selected) },
                     unreadNotifications = unreadNotifications,
                     onlineUsersCount = presence?.onlineUserIds?.size ?: 0,
+                    onlineUsers = presence?.onlineUsers.orEmpty(),
+                    onRefreshOnlineUsers = { presenceRefresh.trySend(Unit) },
                     onCreateTask = {
                         selected = NavigationDestination.TASKS
                         quickCreate = QuickCreate.TASK
@@ -633,12 +696,30 @@ fun MainScaffold(
                         color = MaterialTheme.colorScheme.inverseSurface,
                         modifier = Modifier.padding(16.dp)
                     ) {
-                        Text(
-                            text = data.visuals.message,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.inverseOnSurface,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                        )
+                        ) {
+                            Text(
+                                text = data.visuals.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.inverseOnSurface,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            val actionLabel = data.visuals.actionLabel
+                            if (!actionLabel.isNullOrBlank()) {
+                                Text(
+                                    text = actionLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.inversePrimary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { data.performAction() }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -688,6 +769,8 @@ fun MainScaffold(
                         onOpenTask = onOpenTask,
                         onOpenConversation = onOpenConversation,
                         onOpenProjectChat = onOpenProjectChat,
+                        onOpenProject = onOpenProject,
+                        onOpenDocument = onOpenDocument,
                         onOpenContract = onOpenContract,
                         onOpenDemand = onOpenDemand,
                         onOpenPurchaseOrder = onOpenPurchaseOrder,
@@ -787,6 +870,8 @@ private fun TopBar(
     onToggleFavorite: () -> Unit,
     unreadNotifications: Int,
     onlineUsersCount: Int = 0,
+    onlineUsers: List<org.example.project.dto.OnlineUserDto> = emptyList(),
+    onRefreshOnlineUsers: () -> Unit = {},
     onCreateTask: () -> Unit,
     onCreateProject: () -> Unit
 ) {
@@ -797,6 +882,7 @@ private fun TopBar(
     val theme = LocalThemeController.current
     var menuExpanded by remember { mutableStateOf(false) }
     var userMenuExpanded by remember { mutableStateOf(false) }
+    var onlineMenuExpanded by remember { mutableStateOf(false) }
     var quickActionsExpanded by remember { mutableStateOf(false) }
 
     @Composable
@@ -921,10 +1007,92 @@ private fun TopBar(
                 }
             }
             if (layout.showName) {
-                Box(Modifier.padding(start = 16.dp, end = 6.dp).size(7.dp)
-                    .clip(RoundedCornerShape(50)).background(scheme.tertiary))
-                Text("В сети · ${onlineUsersCount.takeIf { it > 0 } ?: "—"}", modifier = Modifier.widthIn(min = 88.dp), style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant)
+                Box(Modifier.padding(start = 12.dp)) {
+                    val onlineInteraction = remember { MutableInteractionSource() }
+                    val onlineShape = RoundedCornerShape(8.dp)
+                    Row(
+                        modifier = Modifier
+                            .clip(onlineShape)
+                            .background(if (onlineMenuExpanded) scheme.surfaceContainer else Color.Transparent)
+                            .erpInteractive(onlineInteraction, onlineShape)
+                            .clickable(interactionSource = onlineInteraction, indication = null) {
+                                onlineMenuExpanded = true
+                                onRefreshOnlineUsers()
+                            }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Пользователи в сети: $onlineUsersCount"
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.padding(end = 6.dp).size(7.dp)
+                            .clip(RoundedCornerShape(50)).background(scheme.tertiary))
+                        Text("В сети · ${onlineUsersCount.takeIf { it > 0 } ?: "—"}", modifier = Modifier.widthIn(min = 88.dp), style = MaterialTheme.typography.labelMedium,
+                            color = scheme.onSurfaceVariant)
+                    }
+                    DropdownMenu(
+                        expanded = onlineMenuExpanded,
+                        onDismissRequest = { onlineMenuExpanded = false },
+                        containerColor = scheme.surface,
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier.widthIn(min = 240.dp, max = 320.dp)
+                    ) {
+                        Text(
+                            text = "Сейчас в сети ($onlineUsersCount)",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
+                        HorizontalDivider(color = scheme.outlineVariant)
+                        if (onlineUsers.isEmpty()) {
+                            Text(
+                                text = "Загрузка списка...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                            )
+                        } else {
+                            onlineUsers.forEach { ou ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box {
+                                        Avatar(name = ou.fullName, size = 28.dp)
+                                        Box(
+                                            Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .size(8.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(scheme.tertiary)
+                                                .border(1.dp, scheme.surface, RoundedCornerShape(50))
+                                        )
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        val suffix = if (ou.id == user.id) " (вы)" else ""
+                                        Text(
+                                            text = ou.fullName + suffix,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = scheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "@${ou.login}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             Spacer(Modifier.width(if (compact) 0.dp else 8.dp))
             RoundIconButton(
@@ -984,7 +1152,18 @@ private fun TopBar(
                         Text(user.fullName, style = MaterialTheme.typography.titleSmall)
                         Text("@" + user.login, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                         if (!layout.showName && onlineUsersCount > 0) {
+                            Spacer(Modifier.height(6.dp))
                             Text("В сети · $onlineUsersCount", style = MaterialTheme.typography.labelMedium, color = scheme.tertiary)
+                            onlineUsers.forEach { ou ->
+                                val suffix = if (ou.id == user.id) " (вы)" else ""
+                                Text(
+                                    text = "• ${ou.fullName}$suffix",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                     HorizontalDivider(color = scheme.outlineVariant)
@@ -1453,6 +1632,8 @@ private fun MainContent(
     onOpenTask: (Long) -> Unit,
     onOpenConversation: (Long) -> Unit,
     onOpenProjectChat: (Long) -> Unit,
+    onOpenProject: (Long) -> Unit = {},
+    onOpenDocument: (Long) -> Unit = {},
     onOpenContract: (Long) -> Unit,
     onOpenDemand: (Long) -> Unit,
     onOpenPurchaseOrder: (Long, String) -> Unit,
@@ -1535,7 +1716,9 @@ private fun MainContent(
             onOpenContract = onOpenContract,
             onBack = onBackFromNotifications,
             onOpenDemand = onOpenDemand,
-            onOpenPurchaseOrder = onOpenPurchaseOrder
+            onOpenPurchaseOrder = onOpenPurchaseOrder,
+            onOpenProject = onOpenProject,
+            onOpenDocument = onOpenDocument
         )
 
         NavigationDestination.ADMIN -> adminViewModel?.let {

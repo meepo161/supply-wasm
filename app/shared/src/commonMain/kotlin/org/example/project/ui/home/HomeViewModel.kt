@@ -443,14 +443,9 @@ class HomeViewModel(
     }
 
     private fun maybeShowBrowserNotification(list: List<NotificationDto>) {
-        val unreadCount = list.count { !it.isRead }
-        if (lastNotifiedUnreadCount != -1 && unreadCount > lastNotifiedUnreadCount) {
-            if (BrowserNotifications.isGranted()) {
-                val latest = list.filter { !it.isRead }.maxByOrNull { it.id }
-                BrowserNotifications.show(latest?.title?.ifBlank { "Новое событие" } ?: "Новое событие", "ERP")
-            }
-        }
-        lastNotifiedUnreadCount = unreadCount
+        // Sound, in-app toast, and browser popup are coordinated in MainScaffold
+        // from NotificationViewModel's realtime stream to avoid duplicate alerts.
+        lastNotifiedUnreadCount = list.count { !it.isRead }
     }
 
     fun requestBrowserNotificationPermission(onResult: (Boolean) -> Unit) {

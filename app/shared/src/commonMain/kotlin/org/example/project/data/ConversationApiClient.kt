@@ -23,8 +23,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -350,7 +350,7 @@ class ConversationApiClient(private val client: HttpClient) : ConversationReposi
         conversationId: Long,
         after: Long?,
         afterEvent: Long?
-    ): Flow<ConversationRealtimeEvent> = flow {
+    ): Flow<ConversationRealtimeEvent> = channelFlow {
         val path = if (conversationId < 0) {
             "/api/tasks/${-conversationId}/chat/ws"
         } else {
@@ -379,7 +379,7 @@ class ConversationApiClient(private val client: HttpClient) : ConversationReposi
                                 } else {
                                     parseConversationRealtimeEvent(realtimeJson, text, conversationId)
                                 }
-                                event?.let { emit(it) }
+                                event?.let { channel.send(it) }
                             }
                             is Frame.Close -> {
                                 val reason = frame.readReason()

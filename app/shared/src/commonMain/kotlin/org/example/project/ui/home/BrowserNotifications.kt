@@ -13,6 +13,7 @@ expect object BrowserNotifications {
     fun consumePendingEventId(): Long?
     fun setPendingOpenListener(onPending: () -> Unit)
     fun show(title: String, body: String)
+    fun playSound()
 }
 
 fun isNeutralNotificationPayload(payload: String): Boolean = try {

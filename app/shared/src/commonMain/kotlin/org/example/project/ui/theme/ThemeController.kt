@@ -10,16 +10,20 @@ import androidx.compose.runtime.staticCompositionLocalOf
  * Простое состояние темы оформления. Приложение однoоконное, поэтому
  * достаточно глобального состояния, доступного через CompositionLocal.
  */
-class ThemeController(dark: Boolean = false) {
+class ThemeController(
+    dark: Boolean = false,
+    private val onDarkChanged: (Boolean) -> Unit = {}
+) {
     var isDark by mutableStateOf(dark)
         private set
 
     fun toggle() {
-        isDark = !isDark
+        setDark(!isDark)
     }
 
     fun setDark(value: Boolean) {
         isDark = value
+        onDarkChanged(value)
     }
 }
 

@@ -16,7 +16,8 @@ data class UserUiPreferences(
     val tasksMineOnlyByDefault: Boolean = false,
     val tasksOverdueFirst: Boolean = true,
     val compactTables: Boolean = false,
-    val startDestination: String = "HOME"
+    val startDestination: String = "HOME",
+    val fontScalePercent: Int = 100
 )
 
 object UserPreferencesStore {
@@ -49,7 +50,8 @@ object UserPreferencesStore {
             "tasksMineOnlyByDefault" to prefs.tasksMineOnlyByDefault.toString(),
             "tasksOverdueFirst" to prefs.tasksOverdueFirst.toString(),
             "compactTables" to prefs.compactTables.toString(),
-            "startDestination" to prefs.startDestination
+            "startDestination" to prefs.startDestination,
+            "fontScalePercent" to prefs.fontScalePercent.toString()
         )
         runCatching {
             TableColumnWidthStorage.write(STORAGE_KEY, json.encodeToString(map))
@@ -71,7 +73,9 @@ object UserPreferencesStore {
             tasksMineOnlyByDefault = map["tasksMineOnlyByDefault"]?.toBooleanStrictOrNull() ?: def.tasksMineOnlyByDefault,
             tasksOverdueFirst = map["tasksOverdueFirst"]?.toBooleanStrictOrNull() ?: def.tasksOverdueFirst,
             compactTables = map["compactTables"]?.toBooleanStrictOrNull() ?: def.compactTables,
-            startDestination = map["startDestination"] ?: def.startDestination
+            startDestination = map["startDestination"] ?: def.startDestination,
+            fontScalePercent = map["fontScalePercent"]?.toIntOrNull()?.takeIf { it in setOf(90, 100, 115, 130) }
+                ?: def.fontScalePercent
         )
     }
 }

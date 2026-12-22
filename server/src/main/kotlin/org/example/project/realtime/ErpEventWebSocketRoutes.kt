@@ -20,8 +20,10 @@ import kotlinx.serialization.json.Json
 import org.example.project.dto.ApiResponse
 import org.example.project.dto.ErpEventDomain
 import org.example.project.dto.ErpEventDto
+import org.example.project.dto.OnlineUserDto
 import org.example.project.dto.PresenceSnapshotDto
 import org.example.project.plugins.RequireAuthPlugin
+import org.example.project.repository.UserRepository
 import org.example.project.service.SessionService
 import java.util.*
 
@@ -29,14 +31,25 @@ fun Route.erpEventWebSocketRoutes(
     sessionService: SessionService,
     erpEventBus: ErpEventBus,
     cookieName: String,
-    allowedOrigins: List<String>
+    allowedOrigins: List<String>,
+    userRepository: UserRepository? = null
 ) {
     val json = Json { encodeDefaults = true }
 
     route("/api/presence") {
         install(RequireAuthPlugin) {}
         get("/online") {
-            call.respond(HttpStatusCode.OK, ApiResponse.success(PresenceSnapshotDto(PresenceRegistry.onlineUserIds())))
+            val onlineIds = PresenceRegistry.onlineUserIds()
+            val onlineUsers = if (userRepository != null && onlineIds.isNotEmpty()) {
+                val idSet = onlineIds.toSet()
+                userRepository.listActive()
+                    .filter { it.id in idSet }
+                    .sortedBy { it.fullName.lowercase() }
+                    .map { OnlineUserDto(id = it.id, login = it.login, fullName = it.fullName) }
+            } else {
+                emptyList()
+            }
+            call.respond(HttpStatusCode.OK, ApiResponse.success(PresenceSnapshotDto(onlineIds, onlineUsers)))
         }
     }
 

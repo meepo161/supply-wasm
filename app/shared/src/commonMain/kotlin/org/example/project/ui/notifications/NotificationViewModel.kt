@@ -179,10 +179,20 @@ class NotificationViewModel(
         onOpenProjectChat: (Long) -> Unit,
         onOpenDemand: (Long) -> Unit = {},
         onOpenPurchaseOrder: (Long, String) -> Unit = { _, _ -> },
-        onOpenContract: (Long) -> Unit = {}
+        onOpenContract: (Long) -> Unit = {},
+        onOpenProject: (Long) -> Unit = {},
+        onOpenDocument: (Long) -> Unit = {}
     ) {
-        if (notification.entityType == "PROJECT" && notification.type.startsWith("CONTRACT_")) {
-            onOpenContract(notification.entityId)
+        if (notification.entityType.equals("PROJECT", ignoreCase = true)) {
+            if (notification.type.startsWith("CONTRACT_")) {
+                onOpenContract(notification.entityId)
+            } else {
+                onOpenProject(notification.entityId)
+            }
+            return
+        }
+        if (notification.entityType.equals("DOCUMENT", ignoreCase = true)) {
+            onOpenDocument(notification.entityId)
             return
         }
         if (notification.entityType.equals("CONVERSATION", ignoreCase = true)) {

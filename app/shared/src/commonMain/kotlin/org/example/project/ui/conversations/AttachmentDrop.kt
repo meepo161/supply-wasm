@@ -9,3 +9,10 @@ expect fun DragAndDropEvent.readAttachmentFiles(
     existingFileCount: Int,
     existingTotalBytes: Long
 ): Boolean
+
+expect fun observeClipboardFilePaste(
+    onPicked: (AttachmentFileData) -> Unit,
+    onError: (String) -> Unit,
+    existingFileCount: () -> Int,
+    existingTotalBytes: () -> Long
+): () -> Unit

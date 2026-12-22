@@ -22,11 +22,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import org.example.project.data.AuthRepository
 import org.example.project.di.sharedModule
 import org.example.project.ui.auth.AuthViewModel
 import org.example.project.ui.auth.LoginScreen
 import org.example.project.ui.main.MainScaffold
+import org.example.project.ui.main.UserPreferencesStore
+import org.example.project.ui.tables.TableColumnWidthStorage
 import org.example.project.ui.theme.AppBackground
 import org.example.project.ui.theme.ErpTheme
 import org.example.project.ui.theme.GradientSpinner
@@ -35,10 +39,28 @@ import org.example.project.ui.theme.ThemeController
 import org.koin.compose.KoinApplication
 import org.koin.compose.koinInject
 
+private const val THEME_STORAGE_KEY = "erp.theme.dark"
+
 @Composable
 fun App() {
-    val themeController = remember { ThemeController(dark = false) }
-    CompositionLocalProvider(LocalThemeController provides themeController) {
+    val themeController = remember {
+        val initialDark = runCatching {
+            TableColumnWidthStorage.read(THEME_STORAGE_KEY)?.toBooleanStrictOrNull()
+        }.getOrNull() ?: false
+        ThemeController(
+            dark = initialDark,
+            onDarkChanged = { dark ->
+                runCatching { TableColumnWidthStorage.write(THEME_STORAGE_KEY, dark.toString()) }
+            }
+        )
+    }
+    val prefs by UserPreferencesStore.state.collectAsState()
+    val baseDensity = LocalDensity.current
+    val fontScaleMultiplier = (prefs.fontScalePercent / 100f).coerceIn(0.85f, 1.4f)
+    CompositionLocalProvider(
+        LocalThemeController provides themeController,
+        LocalDensity provides Density(baseDensity.density, baseDensity.fontScale * fontScaleMultiplier)
+    ) {
         ErpTheme(darkTheme = themeController.isDark) {
             KoinApplication(application = { modules(sharedModule) }) {
                 val repository: AuthRepository = koinInject()

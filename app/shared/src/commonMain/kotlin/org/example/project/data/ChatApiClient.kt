@@ -20,8 +20,8 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.readReason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -64,7 +64,7 @@ class ChatApiClient(private val client: HttpClient) : ChatRepository {
         after: Long?,
         afterEvent: Long?,
         outgoing: Flow<String>
-    ): Flow<TaskChatRealtimeEvent> = flow {
+    ): Flow<TaskChatRealtimeEvent> = channelFlow {
         client.webSocket(
             urlString = ApiServer.socketUrl + "/api/tasks/$taskId/chat/ws",
             request = {
@@ -79,7 +79,7 @@ class ChatApiClient(private val client: HttpClient) : ChatRepository {
                     when (frame) {
                         is Frame.Text ->
                             parseTaskChatRealtimeEvent(realtimeJson, frame.data.decodeToString(), taskId)
-                                ?.let { emit(it) }
+                                ?.let { channel.send(it) }
                         is Frame.Close -> {
                             if (frame.readReason()?.code == CloseReason.Codes.VIOLATED_POLICY.code) {
                                 throw ChatAccessRevokedException()

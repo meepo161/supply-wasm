@@ -228,6 +228,8 @@ fun ProfileScreen(
                             onClick = { theme.toggle() },
                             leadingIcon = if (theme.isDark) ErpIconGlyph.Sun else ErpIconGlyph.Moon
                         )
+                        Spacer(Modifier.height(14.dp))
+                        FontScaleSelector()
                     }
                 }
             } else {
@@ -245,6 +247,8 @@ fun ProfileScreen(
                         onClick = { theme.toggle() },
                         leadingIcon = if (theme.isDark) ErpIconGlyph.Sun else ErpIconGlyph.Moon
                     )
+                    Spacer(Modifier.height(12.dp))
+                    FontScaleSelector()
                 }
             }
 
@@ -362,6 +366,24 @@ fun ProfileScreen(
                     checked = prefs.soundNotifications,
                     onCheckedChange = { v -> UserPreferencesStore.update { it.copy(soundNotifications = v) } }
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SoftButton(
+                        text = "Проверить звук",
+                        onClick = { org.example.project.ui.home.BrowserNotifications.playSound() }
+                    )
+                    if (!org.example.project.ui.home.BrowserNotifications.isSupported()) {
+                        Text(
+                            text = "Системные Web Push работают по HTTPS; внутри ERP работают звук и всплывающие уведомления.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
                 SettingSwitchRow(
                     title = "Уведомлять только об @упоминаниях",
                     checked = prefs.mentionOnlyNotifications,
@@ -558,6 +580,35 @@ private fun SettingSwitchRow(
             checked = checked,
             onCheckedChange = onCheckedChange
         )
+    }
+}
+
+@Composable
+private fun FontScaleSelector() {
+    val prefs by UserPreferencesStore.state.collectAsState()
+    Text(
+        text = "Размер шрифта",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(6.dp))
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        listOf(
+            90 to "Мелкий (90%)",
+            100 to "Обычный (100%)",
+            115 to "Крупный (115%)",
+            130 to "Очень крупный (130%)"
+        ).forEach { (pct, label) ->
+            androidx.compose.material3.FilterChip(
+                selected = prefs.fontScalePercent == pct,
+                onClick = { UserPreferencesStore.update { it.copy(fontScalePercent = pct) } },
+                label = { Text(label) }
+            )
+        }
     }
 }
 

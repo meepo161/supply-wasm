@@ -12,7 +12,7 @@ import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readReason
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.serialization.json.Json
 import org.example.project.dto.ApiError
 import org.example.project.dto.ApiResponse
@@ -23,7 +23,7 @@ class NotificationApiClient(private val client: HttpClient) : NotificationReposi
 
     private val realtimeJson = Json { ignoreUnknownKeys = true }
 
-    override fun observeNotifications(after: Long?): Flow<NotificationDto> = flow {
+    override fun observeNotifications(after: Long?): Flow<NotificationDto> = channelFlow {
         client.webSocket(
             urlString = ApiServer.socketUrl + "/api/notifications/ws",
             request = { after?.let { parameter("after", it) } }
@@ -31,7 +31,8 @@ class NotificationApiClient(private val client: HttpClient) : NotificationReposi
             for (frame in incoming) {
                 when (frame) {
                     is Frame.Text ->
-                        parseNotificationRealtimeMessage(realtimeJson, frame.data.decodeToString())?.let { emit(it) }
+                        parseNotificationRealtimeMessage(realtimeJson, frame.data.decodeToString())
+                            ?.let { channel.send(it) }
                     is Frame.Close -> {
                         if (frame.readReason()?.code == CloseReason.Codes.VIOLATED_POLICY.code) {
                             throw NotificationStreamEndedException()

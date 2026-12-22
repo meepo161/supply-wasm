@@ -53,10 +53,10 @@ class ErpEventsClient(private val client: HttpClient) {
                         }
                     }
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // Reconnect with bounded backoff when server restarts or network drops.
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                println("ErpEventsClient WS reconnect: ${e::class.simpleName}: ${e.message}")
             }
             if (policyClosed) break
             delay(backoffMs)

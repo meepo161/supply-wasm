@@ -25,6 +25,14 @@ data class ErpEventDto(
 )
 
 @Serializable
+data class OnlineUserDto(
+    val id: Long,
+    val login: String,
+    val fullName: String
+)
+
+@Serializable
 data class PresenceSnapshotDto(
-    val onlineUserIds: List<Long> = emptyList()
+    val onlineUserIds: List<Long> = emptyList(),
+    val onlineUsers: List<OnlineUserDto> = emptyList()
 )
