@@ -87,7 +87,7 @@ fun ProjectDetailScreen(
     // Единый колбэк открытия задачи: из всех вкладок карточки и чата.
     onOpenTask: (Long) -> Unit,
     conversationViewModel: ConversationViewModel,
-    onOpenReasonChange: (String) -> Unit,
+    onOpenFormChange: (OpenProjectForm) -> Unit,
     onOpenProject: () -> Unit,
     onCloseProject: (String) -> Unit,
     onAddMember: (Long) -> Unit,
@@ -246,7 +246,7 @@ fun ProjectDetailScreen(
                     openError = openError,
                     openForm = openForm,
                     onCloseRequest = { closeRequested = true },
-                    onOpenReasonChange = onOpenReasonChange,
+                    onOpenFormChange = onOpenFormChange,
                     onOpenProject = onOpenProject,
                     summary = tabsState?.summary,
                     planSummary = tabsState?.planSummary,
@@ -362,7 +362,7 @@ private fun ProjectOverviewTab(
     openError: org.example.project.dto.ApiError?,
     openForm: OpenProjectForm,
     onCloseRequest: () -> Unit,
-    onOpenReasonChange: (String) -> Unit,
+    onOpenFormChange: (OpenProjectForm) -> Unit,
     onOpenProject: () -> Unit,
     summary: org.example.project.dto.ProjectSummaryDto? = null,
     planSummary: org.example.project.dto.ProjectPlanSummaryDto? = null,
@@ -400,7 +400,7 @@ private fun ProjectOverviewTab(
             OpenProjectSection(
                 openForm = openForm,
                 error = openError,
-                onReasonChange = onOpenReasonChange,
+                onOpenFormChange = onOpenFormChange,
                 onOpen = onOpenProject
             )
         }
@@ -767,7 +767,7 @@ private fun DetailRow(label: String, value: String, modifier: Modifier = Modifie
 private fun OpenProjectSection(
     openForm: OpenProjectForm,
     error: org.example.project.dto.ApiError?,
-    onReasonChange: (String) -> Unit,
+    onOpenFormChange: (OpenProjectForm) -> Unit,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -787,7 +787,7 @@ private fun OpenProjectSection(
                 color = MaterialTheme.colorScheme.onPrimaryContainer
             )
             Text(
-                text = "Проект в статусе «Черновик». Укажите причину открытия.",
+                text = "Проект в статусе «Черновик». Укажите плановые даты и причину открытия.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onPrimaryContainer
             )
@@ -796,15 +796,22 @@ private fun OpenProjectSection(
                 ErrorMessageCard(error = it)
             }
 
+            PlanDateFields(openForm.dates, required = true) {
+                onOpenFormChange(openForm.copy(dates = it))
+            }
             OutlinedTextField(
                 value = openForm.openingReason,
-                onValueChange = onReasonChange,
+                onValueChange = { onOpenFormChange(openForm.copy(openingReason = it)) },
                 label = { Text("Причина открытия *") },
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 2
             )
 
-            Button(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = onOpen,
+                enabled = openForm.dates.complete && openForm.openingReason.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Text("Открыть проект")
             }
         }

@@ -66,12 +66,16 @@ class ProjectService(
         if (!canOpen(project, currentUser)) {
             throw ForbiddenException("Only project owner or authorized user can open this project")
         }
-        validateOpen(project, request.openingReason)
+        val start = openingDate(request.plannedStartAt, project.plannedStartAt, "plannedStartAt")
+        val end = openingDate(request.plannedEndAt, project.plannedEndAt, "plannedEndAt")
+        validateOpen(project, request.openingReason, start, end)
 
         return dsl.transactionResult(org.jooq.TransactionalCallable {
             val opened = projectRepository.open(
                 id = id,
                 openingReason = request.openingReason.trim(),
+                plannedStartAt = start,
+                plannedEndAt = end,
                 openedBy = currentUser.userId,
                 expectedVersion = request.version
             )
@@ -273,7 +277,14 @@ class ProjectService(
         }
     }
 
-    private fun validateOpen(project: ProjectsRecord, openingReason: String) {
+    private fun openingDate(value: String?, saved: OffsetDateTime?, field: String): OffsetDateTime {
+        if (value == null) return saved
+            ?: throw ValidationException("Planned date is required for opening", mapOf(field to "required"))
+        return parseDateTime(value)
+            ?: throw ValidationException("Invalid planned date", mapOf(field to "invalid"))
+    }
+
+    private fun validateOpen(project: ProjectsRecord, openingReason: String, start: OffsetDateTime, end: OffsetDateTime) {
         if (openingReason.isBlank()) {
             throw ValidationException("Opening reason is required", mapOf("openingReason" to "required"))
         }
@@ -285,13 +296,7 @@ class ProjectService(
         if (owner.active != true) {
             throw ValidationException("Project owner must be active", mapOf("ownerId" to "inactive"))
         }
-        if (project.plannedStartAt == null) {
-            throw ValidationException("Planned start date is required for opening", mapOf("plannedStartAt" to "required"))
-        }
-        if (project.plannedEndAt == null) {
-            throw ValidationException("Planned end date is required for opening", mapOf("plannedEndAt" to "required"))
-        }
-        if (project.plannedEndAt!!.isBefore(project.plannedStartAt)) {
+        if (end.isBefore(start)) {
             throw ValidationException("Planned end date must be after or equal to planned start date", mapOf("plannedEndAt" to "before_start"))
         }
     }

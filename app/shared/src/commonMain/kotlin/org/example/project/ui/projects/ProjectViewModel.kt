@@ -88,6 +88,7 @@ class ProjectViewModel(
     fun selectProject(project: ProjectDto) {
         _uiState.value = _uiState.value.copy(
             selectedProject = project,
+            openForm = OpenProjectForm(dates = PlanDates.from(project)),
             supplyOverview = null,
             supplyError = null,
             detailLoading = true,
@@ -580,6 +581,7 @@ class ProjectViewModel(
                 is ApiResult.Success -> if (_uiState.value.projectTasksProjectId == projectId) {
                     _uiState.value = _uiState.value.copy(
                         selectedProject = result.data,
+                        openForm = OpenProjectForm(dates = PlanDates.from(result.data)),
                         detailLoading = false
                     )
                     loadTab(ProjectTab.OVERVIEW, projectId)
@@ -717,7 +719,9 @@ class ProjectViewModel(
     }
 
     fun openProject(project: ProjectDto) {
-        val reason = _uiState.value.openForm.openingReason
+        val form = _uiState.value.openForm
+        val reason = form.openingReason
+        if (!form.dates.complete) return
         if (reason.isBlank()) {
             _uiState.value = _uiState.value.copy(
                 openError = org.example.project.dto.ApiError(
@@ -729,7 +733,13 @@ class ProjectViewModel(
         }
         _uiState.value = _uiState.value.copy(openError = null)
         viewModelScope.launch {
-            when (val result = projectRepository.open(project.id, OpenProjectRequest(reason, project.version))) {
+            val request = OpenProjectRequest(
+                openingReason = reason,
+                version = project.version,
+                plannedStartAt = form.dates.start.takeUnless { it == project.plannedStartAt },
+                plannedEndAt = form.dates.end.takeUnless { it == project.plannedEndAt }
+            )
+            when (val result = projectRepository.open(project.id, request)) {
                 is ApiResult.Success -> {
                     _uiState.value = _uiState.value.copy(
                         selectedProject = result.data,
@@ -815,7 +825,7 @@ class ProjectViewModel(
     }
 
     fun updateOpenForm(form: OpenProjectForm) {
-        _uiState.value = _uiState.value.copy(openForm = form)
+        _uiState.value = _uiState.value.copy(openForm = form, openError = null)
     }
 
     fun dismissCreateError() {
@@ -910,5 +920,6 @@ data class ProjectCreateForm(
 )
 
 data class OpenProjectForm(
-    val openingReason: String = ""
+    val openingReason: String = "",
+    val dates: PlanDates = PlanDates()
 )

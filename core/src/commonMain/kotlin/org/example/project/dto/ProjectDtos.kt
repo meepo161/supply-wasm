@@ -78,7 +78,9 @@ data class CreateProjectRequest(
 @Serializable
 data class OpenProjectRequest(
     val openingReason: String,
-    val version: Long
+    val version: Long,
+    val plannedStartAt: String? = null,
+    val plannedEndAt: String? = null
 )
 
 @Serializable

@@ -84,6 +84,8 @@ class ProjectRepository(private val dsl: DSLContext) {
     fun open(
         id: Long,
         openingReason: String,
+        plannedStartAt: OffsetDateTime,
+        plannedEndAt: OffsetDateTime,
         openedBy: Long,
         expectedVersion: Long
     ): ProjectsRecord {
@@ -97,6 +99,8 @@ class ProjectRepository(private val dsl: DSLContext) {
         val updated = dsl.update(PROJECTS)
             .set(PROJECTS.STATUS, "PLANNED")
             .set(PROJECTS.OPENING_REASON, openingReason)
+            .set(PROJECTS.PLANNED_START_AT, plannedStartAt)
+            .set(PROJECTS.PLANNED_END_AT, plannedEndAt)
             .set(PROJECTS.OPENED_BY, openedBy)
             .set(PROJECTS.OPENED_AT, OffsetDateTime.now())
             .set(PROJECTS.VERSION, PROJECTS.VERSION.plus(1))

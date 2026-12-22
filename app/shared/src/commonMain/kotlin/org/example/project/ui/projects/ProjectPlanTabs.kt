@@ -664,36 +664,18 @@ private fun CreateStageDialog(
     onCreate: (String, String?, String?) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
-    var start by remember { mutableStateOf("") }
-    var end by remember { mutableStateOf("") }
+    var dates by remember { mutableStateOf(PlanDates()) }
     ErpDialog(
         title = "Новый этап",
         subtitle = "Порядковый номер назначается автоматически",
         onDismiss = onDismiss,
         confirmText = "Создать",
-        confirmEnabled = name.isNotBlank(),
-        onConfirm = {
-            onCreate(
-                name,
-                start.takeIf { it.isNotBlank() },
-                end.takeIf { it.isNotBlank() }
-            )
-        }
+        confirmEnabled = name.isNotBlank() && dates.valid,
+        onConfirm = { onCreate(name, dates.start.ifBlank { null }, dates.end.ifBlank { null }) }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(16.dp)) {
             ErpTextField(value = name, onValueChange = { name = it }, label = "Название *")
-            ErpTextField(
-                value = start,
-                onValueChange = { start = it },
-                label = "Плановое начало",
-                placeholder = "2026-12-01T09:00:00Z"
-            )
-            ErpTextField(
-                value = end,
-                onValueChange = { end = it },
-                label = "Плановое завершение",
-                placeholder = "2026-12-20T18:00:00Z"
-            )
+            PlanDateFields(dates, required = false) { dates = it }
         }
     }
 }

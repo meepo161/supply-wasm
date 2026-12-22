@@ -95,6 +95,7 @@ private fun ApiError.missingPermission(): Pair<String, String>? {
 }
 
 private val fieldReasons = mapOf(
+    "before_start" to "дата завершения раньше начала",
     "required" to "обязательно", "invalid" to "неверное значение", "positive" to "должно быть больше нуля",
     "negative" to "не может быть отрицательным", "duplicate_line_no" to "номера строк повторяются",
     "other_warehouse" to "ячейка другого склада", "inactive" to "неактивно", "location_required" to "укажите ячейку",
@@ -107,6 +108,8 @@ private val fieldReasons = mapOf(
 
 /** Подписи полей вместо технических имён из ответа сервера. */
 private val fieldLabels = mapOf(
+    "plannedStartAt" to "Плановое начало", "plannedEndAt" to "Плановое завершение",
+    "openingReason" to "Причина открытия",
     "quantity" to "Количество", "expectedQuantity" to "Ожидаемое количество", "receivedQuantity" to "Принято",
     "unitPrice" to "Цена", "vatRate" to "НДС", "deliveryDays" to "Срок поставки", "email" to "Email",
     "note" to "Примечание", "discrepancyReason" to "Причина расхождения", "capacity" to "Ёмкость",

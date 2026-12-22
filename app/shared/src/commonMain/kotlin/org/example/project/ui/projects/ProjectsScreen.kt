@@ -63,7 +63,7 @@ fun ProjectsScreen(
             onRefreshTasks = { viewModel.loadProjectTasks(selected.id) },
             onOpenTask = onOpenTask,
             conversationViewModel = conversationViewModel,
-            onOpenReasonChange = { viewModel.updateOpenForm(state.openForm.copy(openingReason = it)) },
+            onOpenFormChange = viewModel::updateOpenForm,
             onOpenProject = { viewModel.openProject(selected) },
             onCloseProject = { viewModel.closeProject(selected, it) },
             onAddMember = { viewModel.addMember(selected.id, it) },

@@ -100,7 +100,7 @@ class ProjectRoutesTest {
 
 
     @Test
-    fun `open rejects missing required fields`() = testApp {
+    fun `opening requires valid dates and saves them with the status change`() = testApp {
         val admin = jsonClient()
         val opener = createUserWithRole(
             admin,
@@ -128,6 +128,20 @@ class ProjectRoutesTest {
             setBody(stringify(OpenProjectRequest("Reason", created.version)))
         }
         assertEquals(HttpStatusCode.BadRequest, openResponse.status)
+
+        val start = "2026-01-02T00:00:00Z"
+        val end = "2026-01-31T00:00:00Z"
+        suspend fun openWithDates(from: String, to: String?) = openerClient.post("/api/projects/${created.id}/open") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(OpenProjectRequest("Reason", created.version, from, to)))
+        }
+        assertEquals(HttpStatusCode.BadRequest, openWithDates(start, null).status)
+        assertEquals(HttpStatusCode.BadRequest, openWithDates("invalid", end).status)
+        assertEquals(HttpStatusCode.BadRequest, openWithDates(end, start).status)
+        val opened = openWithDates(start, end).bodyAs<ApiResponse<ProjectDto>>().data!!
+        assertEquals(ProjectStatus.PLANNED, opened.status)
+        assertEquals(java.time.Instant.parse(start), java.time.OffsetDateTime.parse(opened.plannedStartAt).toInstant())
+        assertEquals(java.time.Instant.parse(end), java.time.OffsetDateTime.parse(opened.plannedEndAt).toInstant())
     }
 
     @Test
