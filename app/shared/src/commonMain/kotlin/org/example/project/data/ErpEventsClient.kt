@@ -7,9 +7,10 @@ import io.ktor.client.request.get
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readReason
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.serialization.json.Json
 import org.example.project.dto.ApiResponse
 import org.example.project.dto.ErpEventDto
@@ -19,13 +20,18 @@ class ErpEventsClient(private val client: HttpClient) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun fetchOnlineUserIds(): List<Long> = runCatching {
-        client.get("/api/presence/online").body<ApiResponse<PresenceSnapshotDto>>().data?.onlineUserIds ?: emptyList()
-    }.getOrDefault(emptyList())
+    suspend fun fetchOnlineSnapshot(): PresenceSnapshotDto? = try {
+        client.get("/api/presence/online").body<ApiResponse<PresenceSnapshotDto>>().data
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // A failed refresh says nothing about who is online.
+        null
+    }
 
-    fun observeEvents(): Flow<ErpEventDto> = flow {
+    fun observeEvents(): Flow<ErpEventDto> = channelFlow {
         var backoffMs = 1_500L
-        while (true) {
+        while (!isClosedForSend) {
             var policyClosed = false
             try {
                 client.webSocket(urlString = ApiServer.socketUrl + "/api/erp-events/ws") {
@@ -36,7 +42,7 @@ class ErpEventsClient(private val client: HttpClient) {
                                 val text = frame.data.decodeToString()
                                 runCatching { json.decodeFromString(ErpEventDto.serializer(), text) }
                                     .getOrNull()
-                                    ?.let { emit(it) }
+                                    ?.let { channel.send(it) }
                             }
                             is Frame.Close -> {
                                 if (frame.readReason()?.code == CloseReason.Codes.VIOLATED_POLICY.code) {
@@ -47,6 +53,8 @@ class ErpEventsClient(private val client: HttpClient) {
                         }
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 // Reconnect with bounded backoff when server restarts or network drops.
             }

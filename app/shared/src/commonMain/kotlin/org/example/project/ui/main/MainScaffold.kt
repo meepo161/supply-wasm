@@ -62,6 +62,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import org.example.project.dto.PresenceSnapshotDto
 import androidx.compose.ui.unit.dp
 import org.example.project.data.AdminRepository
 import org.example.project.data.AttachmentRepository
@@ -311,9 +315,17 @@ fun MainScaffold(
     } else {
         null
     }
-    var onlineUserIds by remember(user.id) { mutableStateOf<List<Long>>(emptyList()) }
-    androidx.compose.runtime.LaunchedEffect(user.id) {
-        onlineUserIds = erpEventsClient.fetchOnlineUserIds()
+    var presence by remember(user.id) { mutableStateOf<PresenceSnapshotDto?>(null) }
+    val presenceRefresh = remember(user.id) { Channel<Unit>(Channel.CONFLATED) }
+    androidx.compose.runtime.LaunchedEffect(user.id, erpEventsClient) {
+        // Serialize requests, coalesce bursts and recover from missed socket events.
+        while (true) {
+            val snapshot = erpEventsClient.fetchOnlineSnapshot()
+            if (snapshot != null) presence = snapshot
+            withTimeoutOrNull(if (snapshot == null) 5_000L else 60_000L) { presenceRefresh.receive() }
+            delay(200L)
+            presenceRefresh.tryReceive()
+        }
     }
     val documentViewModel = remember(user) {
         DocumentViewModel(documentRepository, projectRepository, userRepository, user)
@@ -407,18 +419,7 @@ fun MainScaffold(
                 ErpEventDomain.ADMIN -> {
                     adminViewModel?.loadAll()
                 }
-                ErpEventDomain.PRESENCE -> {
-                    val uid = event.entityId
-                    if (uid != null) {
-                        onlineUserIds = when (event.action) {
-                            "ONLINE" -> (onlineUserIds + uid).distinct()
-                            "OFFLINE" -> onlineUserIds.filterNot { it == uid }
-                            else -> erpEventsClient.fetchOnlineUserIds()
-                        }
-                    } else {
-                        onlineUserIds = erpEventsClient.fetchOnlineUserIds()
-                    }
-                }
+                ErpEventDomain.PRESENCE -> presenceRefresh.trySend(Unit)
             }
         }
     }
@@ -602,7 +603,7 @@ fun MainScaffold(
                     isFavorite = selected in favoriteDestinations,
                     onToggleFavorite = { onToggleFavorite(selected) },
                     unreadNotifications = unreadNotifications,
-                    onlineUsersCount = onlineUserIds.size,
+                    onlineUsersCount = presence?.onlineUserIds?.size ?: 0,
                     onCreateTask = {
                         selected = NavigationDestination.TASKS
                         quickCreate = QuickCreate.TASK
@@ -919,10 +920,10 @@ private fun TopBar(
                     }
                 }
             }
-            if (layout.showName && onlineUsersCount > 0) {
+            if (layout.showName) {
                 Box(Modifier.padding(start = 16.dp, end = 6.dp).size(7.dp)
                     .clip(RoundedCornerShape(50)).background(scheme.tertiary))
-                Text("В сети · $onlineUsersCount", style = MaterialTheme.typography.labelMedium,
+                Text("В сети · ${onlineUsersCount.takeIf { it > 0 } ?: "—"}", modifier = Modifier.widthIn(min = 88.dp), style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant)
             }
             Spacer(Modifier.width(if (compact) 0.dp else 8.dp))

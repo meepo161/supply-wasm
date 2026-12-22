@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -235,6 +237,29 @@ fun ConversationPanel(
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
             val listState = remember(conversationKey) { LazyListState(messages.scrollPosition) }
+            // Keep the bottom visible when a preview decodes or the composer grows.
+            // Never pull a reader back from older messages.
+            LaunchedEffect(listState) {
+                var pinned = false
+                var lastKey: Any? = null
+                var previousHeight = 0
+                var previousViewport = 0
+                snapshotFlow { listState.layoutInfo }.collect { layout ->
+                    val last = layout.visibleItemsInfo.lastOrNull()
+                    val atEnd = last != null && last.index == layout.totalItemsCount - 1
+                    val viewport = layout.viewportEndOffset - layout.afterContentPadding
+                    val resized = viewport < previousViewport || (last?.size ?: 0) > previousHeight
+                    val overflow = if (last == null) 0 else last.offset + last.size - viewport
+                    if (pinned && atEnd && last?.key == lastKey && resized && overflow > 0 &&
+                        !listState.isScrollInProgress) {
+                        listState.scrollBy(overflow.toFloat())
+                    }
+                    pinned = atEnd && !listState.canScrollForward
+                    lastKey = last?.key
+                    previousHeight = last?.size ?: 0
+                    previousViewport = viewport
+                }
+            }
             val initialized = remember(conversationKey) { mutableStateOf(false) }
             var previousMessages by remember(conversationKey) { mutableStateOf(messages.messages) }
             var pendingNewCount by remember(conversationKey) { mutableIntStateOf(0) }
@@ -628,9 +653,16 @@ private fun ConversationComposer(
             }
         }
     }
-    if (editingMessage == null) {
-        state.pendingFiles.forEach { file ->
-            PendingAttachmentRow(file, onRemove = { viewModel?.removePendingFile(file) ?: onClearFile() })
+    if (editingMessage == null && state.pendingFiles.isNotEmpty()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            state.pendingFiles.forEach { file ->
+                androidx.compose.runtime.key(file.bytes) {
+                    PendingAttachmentRow(file, onRemove = { viewModel?.removePendingFile(file) ?: onClearFile() })
+                }
+            }
         }
     }
     val canSubmit = if (editingMessage != null) {
@@ -1043,18 +1075,21 @@ private fun ConversationMessageItem(
                                 )
                             }
                             message.attachments.forEach { attachment ->
-                                if (isPreviewableImage(attachment.mimeType, attachment.sizeBytes)) {
+                                val image = isPreviewableImage(attachment.mimeType, attachment.sizeBytes)
+                                if (image) {
                                     LaunchedEffect(attachment.id) { viewModel?.loadImagePreview(attachment) }
                                     messages.imagePreviews[attachment.id]?.let {
                                         DecodedImagePreview(
                                             bytes = it,
+                                            modifier = Modifier.align(Alignment.CenterHorizontally),
                                             fileName = attachment.fileName,
                                             onDownload = { onDownloadAttachment(attachment) }
                                         )
                                     }
                                 }
                                 Surface(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                    modifier = Modifier.padding(top = 6.dp)
+                                        .then(if (image) Modifier.widthIn(max = 360.dp) else Modifier.fillMaxWidth()),
                                     shape = RoundedCornerShape(8.dp),
                                     color = contentColor.copy(alpha = if (own && !highlighted) 0.14f else 0.06f)
                                 ) {
@@ -1503,9 +1538,10 @@ internal fun AttachmentRow(
     contentColor: Color = LocalContentColor.current,
     actionColor: Color = MaterialTheme.colorScheme.primary
 ) {
-    Row(modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(attachment.fileName, style = MaterialTheme.typography.labelMedium, color = contentColor)
+    Row(modifier = modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f, fill = false)) {
+            Text(attachment.fileName, style = MaterialTheme.typography.labelMedium, color = contentColor,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 text = formatAttachmentSize(attachment.sizeBytes),
                 style = MaterialTheme.typography.labelSmall,

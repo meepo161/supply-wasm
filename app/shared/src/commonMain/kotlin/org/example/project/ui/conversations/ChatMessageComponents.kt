@@ -9,10 +9,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -117,20 +116,34 @@ fun PendingAttachmentRow(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp)) {
-        Column(modifier = Modifier.weight(1f)) {
+    Surface(
+        modifier = modifier.widthIn(max = 280.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 6.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             if (org.example.project.ui.tasks.isPreviewableImage(file.mimeType, file.bytes.size.toLong())) {
-                DecodedImagePreview(file.bytes)
+                DecodedImagePreview(file.bytes, Modifier.size(56.dp), fileName = file.fileName)
+            } else {
+                ErpIcon(ErpIconGlyph.Documents, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(28.dp))
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ErpIcon(ErpIconGlyph.Documents, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(14.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(file.fileName, style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.width(6.dp))
-                Text(formatAttachmentSize(file.bytes.size.toLong()), style = MaterialTheme.typography.labelSmall)
+            Column(Modifier.weight(1f, fill = false)) {
+                Text(file.fileName, style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(formatAttachmentSize(file.bytes.size.toLong()), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.semantics { contentDescription = "Убрать вложение ${file.fileName}" }
+            ) {
+                ErpIcon(ErpIconGlyph.Close, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp))
             }
         }
-        TextButton(onClick = onRemove) { Text("Убрать") }
     }
 }
 
@@ -142,28 +155,29 @@ fun DecodedImagePreview(
     onDownload: (() -> Unit)? = null
 ) {
     var lightboxOpen by remember(bytes) { mutableStateOf(false) }
-    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, key1 = bytes) {
-        value = withContext(Dispatchers.Default) {
-            runCatching {
-                withGuardedEncodedImage(bytes) {
-                    val decoded = SkiaImage.makeFromEncoded(bytes)
-                    if (!areImageDimensionsSafe(decoded.width, decoded.height)) {
-                        null
-                    } else {
-                        decoded.toComposeImageBitmap()
+    val bitmap by androidx.compose.runtime.key(bytes) {
+        produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null) {
+            value = withContext(Dispatchers.Default) {
+                runCatching {
+                    withGuardedEncodedImage(bytes) {
+                        val decoded = SkiaImage.makeFromEncoded(bytes)
+                        if (areImageDimensionsSafe(decoded.width, decoded.height)) {
+                            decoded.toComposeImageBitmap()
+                        } else null
                     }
-                }
-            }.getOrNull()
+                }.getOrNull()
+            }
         }
     }
     bitmap?.let { decodedBitmap ->
+        val ratio = decodedBitmap.width.toFloat() / decodedBitmap.height
         Image(
             bitmap = decodedBitmap,
-            contentDescription = "Предпросмотр изображения",
+            contentDescription = fileName ?: "Предпросмотр изображения",
             contentScale = ContentScale.Fit,
             modifier = modifier
-                .widthIn(max = 320.dp)
-                .heightIn(max = 240.dp)
+                .width(minOf(360f, 320f * ratio).dp)
+                .aspectRatio(ratio)
                 .clip(RoundedCornerShape(8.dp))
                 .clickable { lightboxOpen = true }
         )

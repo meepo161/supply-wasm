@@ -2,44 +2,43 @@ package org.example.project.realtime
 
 import org.example.project.dto.ErpEventDomain
 
-/**
- * Реестр онлайн-присутствия пользователей по открытым WebSocket-сессиям
- * (перенесено из supply2). Считает количество активных подключений каждого
- * пользователя и публикует событие [ErpEventDomain.PRESENCE] только при переходе
- * offline <-> online.
- */
+/** A zero count keeps the user visible during a brief WebSocket reconnect. */
 object PresenceRegistry {
-    private val lock = Any()
-    private val sessions = HashMap<Long, Int>()
+    private class Session(var count: Int = 1)
+    private val sessions = mutableMapOf<Long, Session>()
 
+    @Synchronized
     fun connect(userId: Long, eventBus: ErpEventBus? = null) {
-        val becameOnline = synchronized(lock) {
-            val prev = sessions[userId] ?: 0
-            sessions[userId] = prev + 1
-            prev == 0
-        }
-        if (becameOnline) {
-            eventBus?.publish(ErpEventDomain.PRESENCE, "ONLINE", userId)
+        val previous = sessions[userId]
+        if (previous == null || previous.count == 0) {
+            sessions[userId] = Session()
+            if (previous == null) eventBus?.publish(ErpEventDomain.PRESENCE, "ONLINE", userId)
+        } else {
+            previous.count++
         }
     }
 
-    fun disconnect(userId: Long, eventBus: ErpEventBus? = null) {
-        val becameOffline = synchronized(lock) {
-            val prev = sessions[userId] ?: 0
-            if (prev <= 1) {
-                sessions.remove(userId)
-                prev == 1
-            } else {
-                sessions[userId] = prev - 1
-                false
+    fun disconnect(
+        userId: Long,
+        eventBus: ErpEventBus? = null,
+        scheduleOffline: (() -> Unit) -> Unit = { it() }
+    ) {
+        val last = synchronized(this) {
+            val current = sessions[userId] ?: return
+            if (current.count == 0 || --current.count > 0) return
+            current
+        }
+        scheduleOffline {
+            synchronized(this) {
+                // A new connection replaces the session, invalidating the old timer.
+                if (sessions[userId] === last) {
+                    sessions.remove(userId)
+                    eventBus?.publish(ErpEventDomain.PRESENCE, "OFFLINE", userId)
+                }
             }
         }
-        if (becameOffline) {
-            eventBus?.publish(ErpEventDomain.PRESENCE, "OFFLINE", userId)
-        }
     }
 
-    fun onlineUserIds(): List<Long> = synchronized(lock) {
-        sessions.keys.sorted()
-    }
+    @Synchronized
+    fun onlineUserIds(): List<Long> = sessions.keys.sorted()
 }

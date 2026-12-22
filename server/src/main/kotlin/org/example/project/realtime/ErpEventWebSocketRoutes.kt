@@ -12,11 +12,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.example.project.dto.ApiResponse
+import org.example.project.dto.ErpEventDomain
+import org.example.project.dto.ErpEventDto
 import org.example.project.dto.PresenceSnapshotDto
 import org.example.project.plugins.RequireAuthPlugin
 import org.example.project.service.SessionService
@@ -73,10 +76,19 @@ fun Route.erpEventWebSocketRoutes(
 
             try {
                 subscribed.await()
+                // Our own ONLINE event preceded the subscription. Refresh on every handshake.
+                sendLock.withLock {
+                    outgoing.send(Frame.Text(json.encodeToString(ErpEventDto(ErpEventDomain.PRESENCE, "SYNC"))))
+                }
                 incoming.consumeEach { }
             } finally {
                 liveJob.cancel()
-                PresenceRegistry.disconnect(user.userId, erpEventBus)
+                PresenceRegistry.disconnect(user.userId, erpEventBus) { expire ->
+                    call.application.launch {
+                        delay(10_000L)
+                        expire()
+                    }
+                }
             }
         }
     }
