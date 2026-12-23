@@ -101,6 +101,59 @@ class WmsViewModel(
         loadStock()
     }
 
+    /**
+     * Refreshes ERP-owned data without putting the screen into its foreground
+     * loading state.  Sync notifications can arrive while a user is editing a
+     * dialog, so this deliberately never clears dialogs or forms and only
+     * replaces data after each request has completed successfully.
+     */
+    fun refreshFromSync() {
+        viewModelScope.launch {
+            val stateAtStart = _uiState.value
+            val warehouses = repository.listWarehouses()
+            val nomenclature = repository.listNomenclature()
+            val stock = repository.getStock(
+                stateAtStart.stockFilters.warehouseId,
+                stateAtStart.stockFilters.nomenclatureId
+            )
+            val reservations = repository.listReservations(
+                stateAtStart.reservationFilters.warehouseId,
+                stateAtStart.reservationFilters.nomenclatureId,
+                stateAtStart.reservationFilters.status
+            )
+            val receipts = repository.listReceipts(
+                warehouseId = stateAtStart.receiptFilters.warehouseId,
+                status = stateAtStart.receiptFilters.status
+            )
+            val expectedReceipts = repository.listExpectedReceipts()
+            val movements = repository.listMovements(limit = 100)
+            val lowStock = repository.listLowStock()
+            val activeReceipt = if (documentCommandInFlight) null else {
+                stateAtStart.currentReceipt?.let { repository.getReceipt(it.id) }
+            }
+
+            val current = _uiState.value
+            _uiState.value = current.copy(
+                warehouses = (warehouses as? ApiResult.Success<List<org.example.project.dto.WarehouseDto>>)?.data ?: current.warehouses,
+                nomenclature = (nomenclature as? ApiResult.Success<List<NomenclatureDto>>)?.data ?: current.nomenclature,
+                stock = (stock as? ApiResult.Success<List<StockBalanceDto>>)?.data ?: current.stock,
+                reservations = (reservations as? ApiResult.Success<List<ReservationDto>>)?.data ?: current.reservations,
+                receipts = (receipts as? ApiResult.Success<List<ReceiptDto>>)?.data ?: current.receipts,
+                expectedReceipts = (expectedReceipts as? ApiResult.Success<List<ExpectedReceiptLineDto>>)?.data ?: current.expectedReceipts,
+                expectedReceiptsLoaded = if (expectedReceipts is ApiResult.Success) true else current.expectedReceiptsLoaded,
+                movements = (movements as? ApiResult.Success<List<org.example.project.dto.StockMovementDto>>)?.data ?: current.movements,
+                lowStock = (lowStock as? ApiResult.Success<List<org.example.project.dto.LowStockItemDto>>)?.data ?: current.lowStock,
+                currentReceipt = (activeReceipt as? ApiResult.Success<ReceiptDto>)?.data ?: current.currentReceipt,
+                selectedNomenclature = current.selectedNomenclature?.let { selected ->
+                    (nomenclature as? ApiResult.Success<List<NomenclatureDto>>)?.data?.firstOrNull { it.id == selected.id } ?: selected
+                },
+                currentReservation = current.currentReservation?.let { selected ->
+                    (reservations as? ApiResult.Success<List<ReservationDto>>)?.data?.firstOrNull { it.id == selected.id } ?: selected
+                }
+            )
+        }
+    }
+
     fun selectTab(tab: WmsTab) {
         _uiState.value = _uiState.value.copy(
             selectedTab = tab,
