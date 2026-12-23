@@ -196,7 +196,6 @@ private fun DemandListPage(
         var urgentOrRisk = 0
         var waitingOffers = 0
         var waitingOrder = 0
-        val unpaidTotals = linkedMapOf<String, Double>()
         state.demands.forEach { d ->
             val offersCount = if (state.offersCountLoaded) state.offersCountByDemand[d.id] ?: 0 else null
             val stage = demandStage(d, offersCount)
@@ -210,14 +209,8 @@ private fun DemandListPage(
             }
             if (stage == DemandStageFilter.WAITING_OFFERS) waitingOffers++
             if (stage == DemandStageFilter.WAITING_PAYMENT) waitingOrder++
-            if (!d.isPaid && d.status != DemandStatus.CANCELLED) {
-                d.selectedGrossTotal?.toDoubleSafe()?.let { amount ->
-                    val currency = d.selectedCurrency?.uppercase() ?: "RUB"
-                    unpaidTotals[currency] = (unpaidTotals[currency] ?: 0.0) + amount
-                }
-            }
         }
-        listOf(inWork, urgentOrRisk, waitingOffers, waitingOrder) to unpaidTotals
+        listOf(inWork, urgentOrRisk, waitingOffers, waitingOrder) to unpaidTotalsByCurrency(state.demands)
     }
 
     val filteredDemands = remember(

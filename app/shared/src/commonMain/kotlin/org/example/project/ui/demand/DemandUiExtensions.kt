@@ -10,6 +10,17 @@ import org.example.project.ui.theme.Brand
 import org.example.project.ui.theme.ErpFormat
 import kotlin.math.abs
 
+internal fun unpaidTotalsByCurrency(demands: List<DemandHeaderDto>): Map<String, Double> {
+    val totals = linkedMapOf<String, Double>()
+    for (demand in demands) {
+        if (demand.isPaid || demand.status == DemandStatus.CANCELLED) continue
+        val amount = demand.selectedGrossTotal?.toDoubleSafe() ?: continue
+        val currency = demand.selectedCurrency?.uppercase() ?: "RUB"
+        totals[currency] = (totals[currency] ?: 0.0) + amount
+    }
+    return totals.filterValues { it > 0.0 }
+}
+
 fun DemandSourceType.localizedName(): String = when (this) {
     DemandSourceType.PROJECT -> "Проект"
     DemandSourceType.STOCKPILE -> "Задел"
