@@ -186,7 +186,7 @@ class ProductionExtrasService(
                     .fetchOne(STORAGE_LOCATIONS.ID)
                 ?: throw ValidationException("No active storage location found for warehouse ${request.warehouseId}")
 
-            val created = wmsService.createReservation(
+            val created = wmsService.createReservationInTransaction(
                 CreateReservationRequest(
                     warehouseId = request.warehouseId,
                     locationId = locationId,

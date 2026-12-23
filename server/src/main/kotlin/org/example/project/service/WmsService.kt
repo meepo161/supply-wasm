@@ -720,7 +720,16 @@ class WmsService(
     // Резервы (D-30): резерв не является выдачей; доступное уменьшается
     // через reserved_qty и не может стать отрицательным (инварианты 1 и 5).
 
-    fun createReservation(request: CreateReservationRequest, currentUser: CurrentUser): ReservationDto {
+    fun createReservation(request: CreateReservationRequest, currentUser: CurrentUser): ReservationDto =
+        dsl.transactionResult(TransactionalCallable {
+            createReservationInTransaction(request, currentUser)
+        })
+
+    /** Caller owns the transaction covering both the stock update and its business record. */
+    internal fun createReservationInTransaction(
+        request: CreateReservationRequest,
+        currentUser: CurrentUser
+    ): ReservationDto {
         currentUser.requirePermission("wms", "post")
         val quantity = parseQuantity(request.quantity, "quantity")
         validateReason(request)
@@ -772,65 +781,63 @@ class WmsService(
             throw ValidationException("Invalid expiration date", mapOf("expiresAt" to "invalid"))
         }
 
-        return dsl.transactionResult(TransactionalCallable {
-            val balance = wmsRepository.lockBalance(
-                warehouseId = request.warehouseId,
-                locationId = request.locationId,
-                nomenclatureId = request.nomenclatureId,
-                lotId = request.lotId,
-                serialId = request.serialId
+        val balance = wmsRepository.lockBalance(
+            warehouseId = request.warehouseId,
+            locationId = request.locationId,
+            nomenclatureId = request.nomenclatureId,
+            lotId = request.lotId,
+            serialId = request.serialId
+        )
+        val available = if (balance == null) {
+            BigDecimal.ZERO
+        } else {
+            balance.physicalQty - balance.reservedQty
+        }
+        if (balance == null || available < quantity) {
+            throw ConflictException(
+                "Insufficient available quantity: requested ${quantity.toPlainString()}, available ${available.toPlainString()}"
             )
-            val available = if (balance == null) {
-                BigDecimal.ZERO
-            } else {
-                balance.physicalQty - balance.reservedQty
-            }
-            if (balance == null || available < quantity) {
-                throw ConflictException(
-                    "Insufficient available quantity: requested ${quantity.toPlainString()}, available ${available.toPlainString()}"
-                )
-            }
-            if (wmsRepository.addReserved(balance.id, quantity) == 0) {
-                throw ConflictException("Stock balance was modified concurrently")
-            }
-            val number = wmsRepository.generateReservationNumber()
-            val reservation = wmsRepository.createReservation(
-                number = number,
-                reasonType = request.reasonType.name,
-                projectId = request.projectId,
-                taskId = request.taskId,
-                reasonNote = request.reasonNote?.trim(),
-                nomenclatureId = request.nomenclatureId,
-                warehouseId = request.warehouseId,
-                locationId = request.locationId,
-                lotId = request.lotId,
-                serialId = request.serialId,
-                quantity = quantity,
-                ownerId = ownerId,
-                expiresAt = expiresAt,
-                createdBy = currentUser.userId
+        }
+        if (wmsRepository.addReserved(balance.id, quantity) == 0) {
+            throw ConflictException("Stock balance was modified concurrently")
+        }
+        val number = wmsRepository.generateReservationNumber()
+        val reservation = wmsRepository.createReservation(
+            number = number,
+            reasonType = request.reasonType.name,
+            projectId = request.projectId,
+            taskId = request.taskId,
+            reasonNote = request.reasonNote?.trim(),
+            nomenclatureId = request.nomenclatureId,
+            warehouseId = request.warehouseId,
+            locationId = request.locationId,
+            lotId = request.lotId,
+            serialId = request.serialId,
+            quantity = quantity,
+            ownerId = ownerId,
+            expiresAt = expiresAt,
+            createdBy = currentUser.userId
+        )
+        wmsRepository.insertReservationHistory(
+            reservationId = reservation.id,
+            action = "CREATED",
+            fromStatus = null,
+            toStatus = "ACTIVE",
+            quantityBefore = null,
+            quantityAfter = quantity,
+            reason = request.reasonNote?.trim(),
+            changedBy = currentUser.userId
+        )
+        auditService.log(
+            currentUser.userId, "CREATE", "RESERVATION", reservation.id,
+            mapOf(
+                "number" to reservation.number,
+                "reasonType" to reservation.reasonType,
+                "nomenclatureId" to reservation.nomenclatureId,
+                "quantity" to quantity.toPlainString()
             )
-            wmsRepository.insertReservationHistory(
-                reservationId = reservation.id,
-                action = "CREATED",
-                fromStatus = null,
-                toStatus = "ACTIVE",
-                quantityBefore = null,
-                quantityAfter = quantity,
-                reason = request.reasonNote?.trim(),
-                changedBy = currentUser.userId
-            )
-            auditService.log(
-                currentUser.userId, "CREATE", "RESERVATION", reservation.id,
-                mapOf(
-                    "number" to reservation.number,
-                    "reasonType" to reservation.reasonType,
-                    "nomenclatureId" to reservation.nomenclatureId,
-                    "quantity" to quantity.toPlainString()
-                )
-            )
-            reservation.toDto(wmsRepository.listReservationHistory(reservation.id))
-        })
+        )
+        return reservation.toDto(wmsRepository.listReservationHistory(reservation.id))
     }
 
     fun releaseReservation(id: Long, request: ReleaseReservationRequest, currentUser: CurrentUser): ReservationDto {
