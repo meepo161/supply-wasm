@@ -40,6 +40,8 @@ class ConversationService(
                 "Project and task chats are managed via their own endpoints",
                 mapOf("kind" to "unsupported")
             )
+        }.also { (conversation, created) ->
+            if (created) conversationEventBus.publishConversationChanged(conversation.id, currentUser.userId)
         }
 
     private fun createDirect(request: CreateConversationRequest, currentUser: CurrentUser): Pair<ConversationDto, Boolean> {

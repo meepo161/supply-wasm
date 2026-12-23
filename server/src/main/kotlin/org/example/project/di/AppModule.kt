@@ -102,10 +102,10 @@ fun appModule(config: AppConfig, pushTransport: PushTransport? = null) = module 
     single<PushTransport> { pushTransport ?: WebPushTransport(config.push) }
     single { PushService(get(), get(), config.push) }
     single { ChatEventBus() }
-    single { NotificationEventBus() }
     single { ErpEventBus() }
+    single { NotificationEventBus(get()) }
     single { ConversationRepository(get()) }
-    single { ConversationEventBus() }
+    single { ConversationEventBus(get()) }
     single { ConversationService(get(), get(), get(), get(), get(), get(), get()) }
     single { ConversationMessengerService(get(), get(), get(), get(), get()) }
     single { ChatService(get(), get(), get(), get(), get(), get(), get()) }
