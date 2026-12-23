@@ -89,6 +89,23 @@ class DocumentViewModel(
         }
     }
 
+    private var syncVersion = 0L
+
+    fun refreshFromSync() {
+        val version = ++syncVersion
+        val id = _uiState.value.selectedDocument?.id
+        viewModelScope.launch {
+            val list = documentRepository.list()
+            if (version != syncVersion) return@launch
+            if (list is ApiResult.Success) _uiState.value = _uiState.value.copy(documents = list.data)
+            if (id == null || _uiState.value.selectedDocument?.id != id) return@launch
+            val detail = documentRepository.get(id)
+            if (version == syncVersion && detail is ApiResult.Success && _uiState.value.selectedDocument?.id == id) {
+                _uiState.value = _uiState.value.copy(selectedDocument = detail.data)
+            }
+        }
+    }
+
     fun loadDocuments() {
         _uiState.value = _uiState.value.copy(isLoading = true, operationError = null)
         viewModelScope.launch {

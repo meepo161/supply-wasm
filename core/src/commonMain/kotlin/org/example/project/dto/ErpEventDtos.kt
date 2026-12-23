@@ -14,14 +14,17 @@ enum class ErpEventDomain {
     DOCUMENT,
     APPROVAL,
     ADMIN,
-    PRESENCE
+    PRESENCE,
+    CHAT,
+    NOTIFICATION
 }
 
 @Serializable
 data class ErpEventDto(
     val domain: ErpEventDomain,
     val action: String,
-    val entityId: Long? = null
+    val entityId: Long? = null,
+    val version: String? = null
 )
 
 @Serializable

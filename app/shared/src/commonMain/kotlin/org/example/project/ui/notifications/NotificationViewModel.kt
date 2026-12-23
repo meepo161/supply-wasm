@@ -271,6 +271,19 @@ class NotificationViewModel(
         }
     }
 
+    private var syncJob: Job? = null
+
+    fun refreshFromSync() {
+        syncJob?.cancel()
+        syncJob = coroutineScope.launch {
+            try {
+                catchUpNotifications()
+            } catch (_: NotificationStreamEndedException) {
+                // Authentication state is handled by the primary notification subscription.
+            }
+        }
+    }
+
     private suspend fun catchUpNotifications() {
         var after = _uiState.value.notifications.lastOrNull()?.id
         var iterations = 0
@@ -310,6 +323,7 @@ class NotificationViewModel(
     }
 
     fun close() {
+        syncJob?.cancel()
         realtimeJob?.cancel()
         realtimeJob = null
         pendingOpenJob?.cancel()

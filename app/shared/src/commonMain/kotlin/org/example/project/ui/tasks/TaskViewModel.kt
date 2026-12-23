@@ -115,6 +115,18 @@ class TaskViewModel(
         loadChatList()
     }
 
+    private var taskListVersion = 0L
+
+    fun refreshTasksFromSync() {
+        val version = ++taskListVersion
+        coroutineScope.launch {
+            val result = taskRepository.list()
+            if (version == taskListVersion && result is ApiResult.Success) {
+                _uiState.value = _uiState.value.copy(tasks = result.data)
+            }
+        }
+    }
+
     fun loadTasks() {
         _uiState.value = _uiState.value.copy(isLoading = true, error = null)
         coroutineScope.launch {

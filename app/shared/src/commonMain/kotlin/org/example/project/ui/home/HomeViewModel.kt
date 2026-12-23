@@ -403,6 +403,18 @@ class HomeViewModel(
         _uiState.value = _uiState.value.copy(assistantMessages = updatedMessages)
     }
 
+    private var taskListVersion = 0L
+
+    fun refreshTasksFromSync() {
+        val version = ++taskListVersion
+        viewModelScope.launch {
+            val result = taskRepository.list()
+            if (version == taskListVersion && result is ApiResult.Success) {
+                _uiState.value = _uiState.value.copy(allTasks = result.data)
+            }
+        }
+    }
+
     fun loadTasks() {
         _uiState.value = _uiState.value.copy(isLoadingTasks = true, operationError = null)
         viewModelScope.launch {

@@ -1,5 +1,6 @@
 package org.example.project.ui.analytics
 
+import org.example.project.dto.ErpEventDomain
 import org.example.project.ui.theme.ErpFormRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -130,8 +131,8 @@ fun AnalyticsScreen(modifier: Modifier = Modifier) {
 
     LaunchedEffect(Unit) { reload() }
     LaunchedEffect(erpEventsClient) {
-        erpEventsClient.observeEvents().collect { event ->
-            if (event.domain != org.example.project.dto.ErpEventDomain.PRESENCE) {
+        erpEventsClient.observeChanges().collect { changes ->
+            if (changes.any { it != ErpEventDomain.PRESENCE && it != ErpEventDomain.CHAT && it != ErpEventDomain.NOTIFICATION }) {
                 reload()
             }
         }

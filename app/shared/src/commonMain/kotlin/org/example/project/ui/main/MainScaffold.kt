@@ -341,6 +341,11 @@ fun MainScaffold(
     } else {
         null
     }
+    val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focused, user.id) {
+        if (focused) erpEventsClient.requestSync()
+    }
+    val projectChat by androidx.compose.runtime.rememberUpdatedState(projectConversationViewModel)
     androidx.compose.runtime.LaunchedEffect(
         user.id,
         wmsViewModel,
@@ -353,80 +358,40 @@ fun MainScaffold(
         documentViewModel,
         adminViewModel
     ) {
-        erpEventsClient.observeEvents().collect { event ->
-            when (event.domain) {
-                ErpEventDomain.TASK -> {
-                    homeViewModel.loadTasks()
-                    taskViewModel.loadTasks()
-                    taskViewModel.uiState.value.selectedTask?.id?.let { taskViewModel.refreshSelectedTask(it) }
-                    homeViewModel.loadActionQueue()
-                }
-                ErpEventDomain.PROJECT -> {
-                    projectViewModel.loadProjects()
-                    homeViewModel.loadActionQueue()
-                }
-                ErpEventDomain.WMS -> {
-                    wmsViewModel?.loadWarehouses()
-                    wmsViewModel?.loadNomenclature()
-                    wmsViewModel?.loadStock()
-                    wmsViewModel?.loadReservations()
-                    wmsViewModel?.loadReceipts()
-                    wmsViewModel?.loadExpectedReceipts()
-                    wmsViewModel?.loadMovementsAndLowStock()
-                    demandViewModel?.loadDemands()
-                    demandViewModel?.refreshSelectedDemandIfOpen()
-                    purchaseOrderViewModel?.refreshOnOpen()
-                    homeViewModel.loadActionQueue()
-                }
-                ErpEventDomain.DEMAND -> {
-                    demandViewModel?.loadDemands()
-                    demandViewModel?.refreshSelectedDemandIfOpen()
-                    purchaseOrderViewModel?.refreshOnOpen()
-                    projectViewModel.loadProjects()
-                    homeViewModel.loadActionQueue()
-                }
-                ErpEventDomain.SUPPLIER -> {
-                    supplierViewModel?.loadSuppliers()
-                    supplierViewModel?.loadOffers()
-                    supplierViewModel?.loadClaims()
-                    supplierViewModel?.refreshComparison()
-                    demandViewModel?.loadDemands()
-                    demandViewModel?.refreshSelectedDemandIfOpen()
-                    purchaseOrderViewModel?.refreshOnOpen()
-                    wmsViewModel?.loadExpectedReceipts()
-                    wmsViewModel?.loadReceipts()
-                    if (supplierInvoiceViewModel?.canRead() == true) {
-                        supplierInvoiceViewModel.load()
-                    }
-                    homeViewModel.loadActionQueue()
-                }
-                ErpEventDomain.PRODUCTION -> {
-                    productionViewModel?.loadOrders()
-                    productionViewModel?.refreshSelectedOrder()
-                    wmsViewModel?.loadStock()
-                    homeViewModel.loadActionQueue()
-                }
-                ErpEventDomain.BOM -> {
-                    bomViewModel?.loadModels()
-                    bomViewModel?.refreshCurrentRevision()
-                }
-                ErpEventDomain.DOCUMENT -> {
-                    documentViewModel.loadDocuments()
-                    documentViewModel.refreshSelectedDocument()
-                }
-                ErpEventDomain.APPROVAL -> {
-                    documentViewModel.loadDocuments()
-                    documentViewModel.refreshSelectedDocument()
-                    purchaseOrderViewModel?.refreshOnOpen()
-                    demandViewModel?.loadDemands()
-                    demandViewModel?.refreshSelectedDemandIfOpen()
-                    homeViewModel.loadActionQueue()
-                }
-                ErpEventDomain.ADMIN -> {
-                    adminViewModel?.loadAll()
-                }
-                ErpEventDomain.PRESENCE -> presenceRefresh.trySend(Unit)
+        erpEventsClient.observeChanges().collect { changes ->
+            fun changed(vararg domains: ErpEventDomain) = domains.any { it in changes }
+            if (ErpEventDomain.CHAT in changes) {
+                conversationViewModel.refreshInbox()
+                if (projectChat.uiState.value.selectedConversation != null) projectChat.refreshInbox()
             }
+            if (ErpEventDomain.NOTIFICATION in changes) notificationViewModel.refreshFromSync()
+            if (ErpEventDomain.PRESENCE in changes) presenceRefresh.trySend(Unit)
+            if (ErpEventDomain.TASK in changes) {
+                homeViewModel.refreshTasksFromSync()
+                taskViewModel.refreshTasksFromSync()
+                taskViewModel.uiState.value.selectedTask?.id?.let { taskViewModel.refreshSelectedTask(it) }
+            }
+            if (changed(ErpEventDomain.PROJECT, ErpEventDomain.TASK, ErpEventDomain.DEMAND,
+                    ErpEventDomain.DOCUMENT, ErpEventDomain.APPROVAL)) projectViewModel.refreshFromSync()
+            if (changed(ErpEventDomain.WMS, ErpEventDomain.SUPPLIER, ErpEventDomain.PRODUCTION)) {
+                wmsViewModel?.refreshFromSync()
+            }
+            if (changed(ErpEventDomain.WMS, ErpEventDomain.DEMAND, ErpEventDomain.SUPPLIER,
+                    ErpEventDomain.APPROVAL)) {
+                demandViewModel?.refreshFromSync()
+                purchaseOrderViewModel?.refreshFromSync()
+            }
+            if (ErpEventDomain.SUPPLIER in changes) {
+                supplierViewModel?.refreshFromSync()
+                if (supplierInvoiceViewModel?.canRead() == true) supplierInvoiceViewModel.refreshFromSync()
+            }
+            if (ErpEventDomain.PRODUCTION in changes) productionViewModel?.refreshFromSync()
+            if (ErpEventDomain.BOM in changes) bomViewModel?.refreshFromSync()
+            if (changed(ErpEventDomain.DOCUMENT, ErpEventDomain.APPROVAL)) documentViewModel.refreshFromSync()
+            if (ErpEventDomain.ADMIN in changes) adminViewModel?.loadAll()
+            if (changed(ErpEventDomain.TASK, ErpEventDomain.PROJECT, ErpEventDomain.WMS,
+                    ErpEventDomain.DEMAND, ErpEventDomain.SUPPLIER, ErpEventDomain.PRODUCTION,
+                    ErpEventDomain.APPROVAL)) homeViewModel.loadActionQueue()
         }
     }
 
