@@ -554,7 +554,7 @@ class ProjectViewModel(
      */
     fun openProjectById(projectId: Long) {
         // Вкладки от предыдущего проекта не должны переезжать в новый.
-        _uiState.value = _uiState.value.copy(
+        _uiState.value = _uiState.value.clearSelectedProjectForNavigation().copy(
             detailLoading = true,
             openError = null,
             memberError = null,
@@ -840,6 +840,9 @@ class ProjectViewModel(
         _uiState.value = _uiState.value.copy(memberError = null)
     }
 }
+
+internal fun ProjectsUiState.clearSelectedProjectForNavigation(): ProjectsUiState =
+    copy(selectedProject = null)
 
 data class ProjectsUiState(
     val requestedContract: Long? = null,

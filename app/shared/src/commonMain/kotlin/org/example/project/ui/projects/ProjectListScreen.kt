@@ -44,6 +44,7 @@ import org.example.project.dto.ApiError
 import org.example.project.dto.ProjectDto
 import org.example.project.dto.ProjectStatus
 import org.example.project.ui.tables.PersistentDataGrid
+import org.example.project.ui.tables.GridCell
 import com.unchil.un7datagrid.Un7KCMPDataGridConfig
 import org.example.project.ui.tasks.toShortDate
 import org.example.project.ui.theme.Avatar
@@ -201,7 +202,10 @@ fun ProjectListScreen(
                             "Сроки" to filteredProjects.map { p ->
                                 val s = org.example.project.ui.theme.ErpFormat.dateRu(p.plannedStartAt)
                                 val e = org.example.project.ui.theme.ErpFormat.dateRu(p.plannedEndAt)
-                                if (s == "—" && e == "—") "—" else "$s · $e"
+                                GridCell(
+                                    display = if (s == "—" && e == "—") "—" else "$s · $e",
+                                    sortKey = p.plannedStartAt?.take(10)
+                                ) as Any?
                             }
                         )
                     }
