@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.example.project.data.ApiResult
 import org.example.project.data.ProjectRepository
@@ -53,24 +55,174 @@ class ProjectViewModel(
     private val _uiState = MutableStateFlow(ProjectsUiState())
     val uiState: StateFlow<ProjectsUiState> = _uiState.asStateFlow()
 
+    // A realtime event may arrive while another refresh is still in flight.
+    // The newest snapshot is the only one allowed to update the screen.
+    private var projectsRequestToken = 0L
+    private var syncRefreshToken = 0L
+
     init {
         loadProjects()
         loadUsers()
     }
 
     fun loadProjects() {
+        val requestToken = ++projectsRequestToken
         _uiState.value = _uiState.value.copy(isLoading = true, error = null)
         viewModelScope.launch {
             when (val result = projectRepository.list()) {
-                is ApiResult.Success -> _uiState.value = _uiState.value.copy(
+                is ApiResult.Success -> if (requestToken == projectsRequestToken) _uiState.value = _uiState.value.copy(
                     projects = result.data,
                     isLoading = false,
                     error = null
                 )
-                is ApiResult.Error -> _uiState.value = _uiState.value.copy(
+                is ApiResult.Error -> if (requestToken == projectsRequestToken) _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     error = result.error
                 )
+            }
+        }
+    }
+
+    /**
+     * Reconcile the projects screen after an ERP realtime event.
+     *
+     * This deliberately does not use [loadProjects], [selectProject], or
+     * [loadTab]: those methods are interactive flows and clear state/toggle
+     * loading indicators. A sync is a background reconciliation, so existing
+     * rows stay visible while the new snapshot is fetched. Responses are
+     * discarded if a newer sync started or the user navigated to another
+     * project meanwhile. Forms and filters are never replaced by server data.
+     */
+    fun refreshFromSync() {
+        val token = ++syncRefreshToken
+        val listToken = ++projectsRequestToken
+        val snapshot = _uiState.value
+        val projectId = snapshot.selectedProject?.id
+        val loadedTabs = snapshot.loadedTabs + snapshot.selectedTab
+        val taskStatus = snapshot.taskStatusFilter
+        val riskStatus = snapshot.riskStatusFilter
+
+        viewModelScope.launch {
+            coroutineScope {
+                val list = async { projectRepository.list() }
+                val project = projectId?.let { id -> async { projectRepository.get(id) } }
+                val supply = projectId?.let { id -> async { projectRepository.getSupplyOverview(id) } }
+                val planSummary = projectId?.let { id -> async { projectRepository.planSummary(id) } }
+                val projectTasks = projectId?.let { async { taskRepository.list() } }
+                val tabs = loadedTabs.mapNotNull { tab ->
+                    if (tab == ProjectTab.DISCUSSION) null
+                    else async { SyncTabResult(tab, refreshTab(tab, projectId!!, taskStatus, riskStatus)) }
+                }
+
+                val listResult = list.await()
+                if (listToken == projectsRequestToken && token == syncRefreshToken) {
+                    when (listResult) {
+                        is ApiResult.Success -> _uiState.value = _uiState.value.copy(
+                            projects = listResult.data, isLoading = false, error = null
+                        )
+                        is ApiResult.Error -> _uiState.value = _uiState.value.copy(
+                            isLoading = false, error = listResult.error
+                        )
+                    }
+                }
+
+                // A project may have been closed/deleted or the user may have
+                // navigated away while the requests were running.
+                if (projectId == null || !isCurrentSync(token, projectId)) return@coroutineScope
+
+                project?.await()?.let { result ->
+                    if (!isCurrentSync(token, projectId)) return@let
+                    when (result) {
+                        is ApiResult.Success -> _uiState.value = _uiState.value.copy(
+                            selectedProject = result.data, detailLoading = false
+                        )
+                        is ApiResult.Error -> _uiState.value = _uiState.value.copy(
+                            detailLoading = false, openError = result.error
+                        )
+                    }
+                }
+                supply?.await()?.let { result ->
+                    if (!isCurrentSync(token, projectId)) return@let
+                    when (result) {
+                        is ApiResult.Success -> _uiState.value = _uiState.value.copy(
+                            supplyOverview = result.data, supplyLoading = false, supplyError = null
+                        )
+                        is ApiResult.Error -> _uiState.value = _uiState.value.copy(
+                            supplyLoading = false, supplyError = result.error
+                        )
+                    }
+                }
+                planSummary?.await()?.let { result ->
+                    if (!isCurrentSync(token, projectId)) return@let
+                    if (result is ApiResult.Success) {
+                        _uiState.value = _uiState.value.copy(planSummary = result.data)
+                    }
+                }
+                projectTasks?.await()?.let { result ->
+                    if (!isCurrentSync(token, projectId)) return@let
+                    when (result) {
+                        is ApiResult.Success -> _uiState.value = _uiState.value.copy(
+                            projectTasks = result.data.filterByProject(projectId),
+                            projectTasksLoading = false, projectTasksError = null
+                        )
+                        is ApiResult.Error -> _uiState.value = _uiState.value.copy(
+                            projectTasksLoading = false, projectTasksError = result.error
+                        )
+                    }
+                }
+                tabs.forEach { tab ->
+                    val result = tab.await()
+                    if (isCurrentSync(token, projectId)) applyTabSync(result, projectId, taskStatus, riskStatus)
+                }
+            }
+        }
+    }
+
+    private fun isCurrentSync(token: Long, projectId: Long): Boolean =
+        token == syncRefreshToken && _uiState.value.selectedProject?.id == projectId
+
+    private suspend fun refreshTab(
+        tab: ProjectTab,
+        projectId: Long,
+        taskStatus: TaskStatus?,
+        riskStatus: ProjectRiskStatus?
+    ): ApiResult<*> = when (tab) {
+        ProjectTab.OVERVIEW -> projectRepository.summary(projectId)
+        ProjectTab.STAGES -> projectRepository.stages(projectId)
+        ProjectTab.TASKS -> projectRepository.tasks(projectId, taskStatus)
+        ProjectTab.RISKS -> projectRepository.risks(projectId, riskStatus)
+        ProjectTab.DEMANDS -> projectRepository.demands(projectId)
+        ProjectTab.DOCUMENTS -> projectRepository.documents(projectId)
+        ProjectTab.HISTORY -> projectRepository.history(projectId)
+        ProjectTab.DISCUSSION -> error("Discussion has no project request")
+    }
+
+    private data class SyncTabResult(val tab: ProjectTab, val result: ApiResult<*>)
+
+    @Suppress("UNCHECKED_CAST")
+    private fun applyTabSync(
+        sync: SyncTabResult,
+        projectId: Long,
+        taskStatus: TaskStatus?,
+        riskStatus: ProjectRiskStatus?
+    ) {
+        // A filter can change while the request is in flight. Keeping the old
+        // result is safer than showing rows for a different filter.
+        if (sync.tab == ProjectTab.TASKS && _uiState.value.taskStatusFilter != taskStatus) return
+        if (sync.tab == ProjectTab.RISKS && _uiState.value.riskStatusFilter != riskStatus) return
+        when (val result = sync.result) {
+            is ApiResult.Success -> when (sync.tab) {
+                ProjectTab.OVERVIEW -> _uiState.value = _uiState.value.copy(summary = result.data as ProjectSummaryDto)
+                ProjectTab.STAGES -> _uiState.value = _uiState.value.copy(stages = result.data as List<ProjectStageDto>)
+                ProjectTab.TASKS -> _uiState.value = _uiState.value.copy(tasks = result.data as List<TaskDto>)
+                ProjectTab.RISKS -> _uiState.value = _uiState.value.copy(risks = result.data as List<ProjectRiskDto>)
+                ProjectTab.DEMANDS -> _uiState.value = _uiState.value.copy(demands = result.data as List<DemandHeaderDto>)
+                ProjectTab.DOCUMENTS -> _uiState.value = _uiState.value.copy(documents = result.data as List<DocumentDto>)
+                ProjectTab.HISTORY -> _uiState.value = _uiState.value.copy(history = result.data as List<ProjectHistoryEntryDto>)
+                ProjectTab.DISCUSSION -> Unit
+            }
+            is ApiResult.Error -> if (_uiState.value.selectedProject?.id == projectId) {
+                _uiState.value = _uiState.value.copy(tabError = result.error)
             }
         }
     }
@@ -86,6 +238,8 @@ class ProjectViewModel(
     }
 
     fun selectProject(project: ProjectDto) {
+        // Navigation invalidates any background sync for the previous card.
+        syncRefreshToken++
         _uiState.value = _uiState.value.copy(
             selectedProject = project,
             openForm = OpenProjectForm(dates = PlanDates.from(project)),
@@ -553,6 +707,7 @@ class ProjectViewModel(
      * поэтому карточка запрашивается у сервера — права проверяются повторно.
      */
     fun openProjectById(projectId: Long) {
+        syncRefreshToken++
         // Вкладки от предыдущего проекта не должны переезжать в новый.
         _uiState.value = _uiState.value.clearSelectedProjectForNavigation()
         // projectTasksProjectId фиксирует целевой проект: задачи и UI не покажут
@@ -584,6 +739,7 @@ class ProjectViewModel(
     }
 
     fun backToList() {
+        syncRefreshToken++
         _uiState.value = _uiState.value.copy(
             selectedProject = null,
             openError = null,
