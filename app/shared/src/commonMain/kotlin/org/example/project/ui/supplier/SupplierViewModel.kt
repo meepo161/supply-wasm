@@ -104,6 +104,34 @@ class SupplierViewModel(
         }
     }
 
+    /** Refreshes ERP-backed data without flickering or replacing an in-progress form. */
+    fun refreshFromSync() {
+        val snapshot = _uiState.value
+        val selectedId = snapshot.selectedCard?.supplier?.id
+        viewModelScope.launch {
+            when (val result = supplierRepository.listSuppliers(
+                search = snapshot.search.takeIf { it.isNotBlank() },
+                verificationStatus = snapshot.statusFilter,
+                archived = snapshot.showArchived
+            )) {
+                is ApiResult.Success -> update { it.copy(suppliers = result.data) }
+                is ApiResult.Error -> { }
+            }
+        }
+        if (selectedId != null) {
+            viewModelScope.launch {
+                when (val result = supplierRepository.getSupplier(selectedId)) {
+                    is ApiResult.Success -> {
+                        if (_uiState.value.selectedCard?.supplier?.id == selectedId) {
+                            update { it.copy(selectedCard = result.data) }
+                        }
+                    }
+                    is ApiResult.Error -> { }
+                }
+            }
+        }
+    }
+
     private var searchJob: kotlinx.coroutines.Job? = null
 
     /** Поиск применяется сразу после паузы в наборе, отдельная кнопка «Найти» не нужна. */
