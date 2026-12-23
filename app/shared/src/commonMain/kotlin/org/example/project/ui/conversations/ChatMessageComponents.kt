@@ -114,6 +114,7 @@ fun formattedChatText(
 fun PendingAttachmentRow(
     file: AttachmentFileData,
     onRemove: () -> Unit,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -139,6 +140,7 @@ fun PendingAttachmentRow(
             }
             IconButton(
                 onClick = onRemove,
+                enabled = enabled,
                 modifier = Modifier.semantics { contentDescription = "Убрать вложение ${file.fileName}" }
             ) {
                 ErpIcon(ErpIconGlyph.Close, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp))

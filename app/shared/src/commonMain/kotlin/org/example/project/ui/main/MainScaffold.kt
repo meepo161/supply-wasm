@@ -225,6 +225,9 @@ fun MainScaffold(
     DisposableEffect(projectConversationViewModel) {
         onDispose { projectConversationViewModel.close() }
     }
+    DisposableEffect(notificationViewModel) {
+        onDispose { notificationViewModel.close() }
+    }
     androidx.compose.runtime.LaunchedEffect(notificationViewModel) {
         notificationViewModel.uiState.collect { state ->
             if (!state.isLoading) {
