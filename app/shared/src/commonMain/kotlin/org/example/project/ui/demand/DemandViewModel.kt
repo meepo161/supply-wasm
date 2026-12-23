@@ -153,6 +153,30 @@ class DemandViewModel(
         loadOffersIndex()
     }
 
+    /** Refreshes ERP-backed data without changing visible loading state or open forms. */
+    fun refreshFromSync() {
+        val selectedId = _uiState.value.selectedDemand?.header?.id
+        viewModelScope.launch {
+            when (val result = demandRepository.listDemands()) {
+                is ApiResult.Success -> _uiState.value = _uiState.value.copy(demands = result.data)
+                is ApiResult.Error -> { }
+            }
+        }
+        if (selectedId != null) {
+            viewModelScope.launch {
+                when (val result = demandRepository.getDemand(selectedId)) {
+                    is ApiResult.Success -> {
+                        if (_uiState.value.selectedDemand?.header?.id == selectedId) {
+                            _uiState.value = _uiState.value.copy(selectedDemand = result.data)
+                        }
+                    }
+                    is ApiResult.Error -> { }
+                }
+            }
+        }
+        loadOffersIndex()
+    }
+
     private fun loadOffersIndex() {
         if (!currentUser.hasPermission("suppliers", "read")) return
         viewModelScope.launch {

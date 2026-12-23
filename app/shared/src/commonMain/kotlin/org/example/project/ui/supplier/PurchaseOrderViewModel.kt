@@ -66,6 +66,44 @@ class PurchaseOrderViewModel(
         }
     }
 
+    /** Silent ERP refresh used while the screen remains open. */
+    fun refreshFromSync() {
+        val selectedId = _uiState.value.selectedOrder?.id
+        viewModelScope.launch {
+            when (val result = purchaseOrderRepository.listOrders(status = _uiState.value.statusFilter)) {
+                is ApiResult.Success -> update { it.copy(orders = result.data) }
+                is ApiResult.Error -> { }
+            }
+        }
+        viewModelScope.launch {
+            when (val result = supplierRepository.listOffers(status = SupplierOfferStatus.SELECTED)) {
+                is ApiResult.Success -> update { it.copy(selectedOffers = result.data) }
+                is ApiResult.Error -> { }
+            }
+        }
+        if (_uiState.value.activeTab == PurchaseOrderTab.DELIVERIES) {
+            viewModelScope.launch {
+                when (val result = purchaseOrderRepository.listDeliveries()) {
+                    is ApiResult.Success -> update { it.copy(deliveries = result.data) }
+                    is ApiResult.Error -> { }
+                }
+            }
+        }
+        if (selectedId != null) {
+            viewModelScope.launch {
+                when (val result = purchaseOrderRepository.getOrder(selectedId)) {
+                    is ApiResult.Success -> {
+                        if (_uiState.value.selectedOrder?.id == selectedId) {
+                            update { it.copy(selectedOrder = result.data) }
+                            loadOrderDetails(selectedId)
+                        }
+                    }
+                    is ApiResult.Error -> { }
+                }
+            }
+        }
+    }
+
     fun loadDeliveries() {
         update { it.copy(isOrdersLoading = true, operationError = null) }
         viewModelScope.launch {

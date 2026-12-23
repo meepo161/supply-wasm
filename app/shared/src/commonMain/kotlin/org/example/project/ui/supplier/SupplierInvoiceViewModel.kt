@@ -154,6 +154,40 @@ class SupplierInvoiceViewModel(
         }
     }
 
+    /** Silent ERP refresh that never changes busy/loading state or an edited invoice form. */
+    fun refreshFromSync() {
+        val selectedId = _uiState.value.selected?.id
+        viewModelScope.launch {
+            when (val r = repository.list(status = _uiState.value.statusFilter)) {
+                is ApiResult.Success -> update { it.copy(invoices = r.data) }
+                is ApiResult.Error -> { }
+            }
+        }
+        if (selectedId != null) {
+            viewModelScope.launch {
+                when (val r = repository.get(selectedId)) {
+                    is ApiResult.Success -> {
+                        val check = (repository.check(selectedId) as? ApiResult.Success)?.data
+                        val history = (repository.history(selectedId) as? ApiResult.Success)?.data ?: emptyList()
+                        if (_uiState.value.selected?.id == selectedId) {
+                            update { s ->
+                                s.copy(
+                                    selected = r.data,
+                                    check = check,
+                                    history = history,
+                                    invoices = s.invoices.map {
+                                        if (it.id == selectedId) r.data.copy(lines = emptyList()) else it
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    is ApiResult.Error -> { }
+                }
+            }
+        }
+    }
+
     fun updateStatusFilter(status: SupplierInvoiceStatus?) {
         update { it.copy(statusFilter = status) }
         load()
