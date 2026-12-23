@@ -43,6 +43,8 @@ class ProductionViewModel(
     private val demandRepository: DemandRepository? = null
 ) : ViewModel() {
 
+    private var orderRequest = 0L
+    private var openingOrderId: Long? = null
     private val _uiState = MutableStateFlow(ProductionUiState())
     val uiState: StateFlow<ProductionUiState> = _uiState.asStateFlow()
 
@@ -141,7 +143,7 @@ class ProductionViewModel(
                         orders = result.data,
                         isOrdersLoading = false
                     )
-                    if (_uiState.value.selectedOrder == null && result.data.isNotEmpty()) {
+                    if (openingOrderId == null && _uiState.value.selectedOrder == null && result.data.isNotEmpty()) {
                         selectOrder(result.data.first())
                     }
                 }
@@ -205,6 +207,8 @@ class ProductionViewModel(
     // --- Карточка заказа ---
 
     fun selectOrder(order: ProductionOrderDto?) {
+        orderRequest++
+        openingOrderId = null
         _uiState.value = _uiState.value.copy(
             selectedOrder = order,
             instances = emptyList(),
@@ -219,6 +223,7 @@ class ProductionViewModel(
 
     /** Opens a production order found through the global search. */
     fun openOrder(id: Long) {
+        selectOrder(null)
         loadOrder(id)
     }
 
@@ -227,8 +232,13 @@ class ProductionViewModel(
     }
 
     private fun loadOrder(id: Long) {
+        openingOrderId = id
+        val request = ++orderRequest
         viewModelScope.launch {
-            when (val result = productionRepository.getOrder(id)) {
+            val result = productionRepository.getOrder(id)
+            if (request != orderRequest) return@launch
+            openingOrderId = null
+            when (result) {
                 is ApiResult.Success -> {
                     _uiState.value = _uiState.value.copy(selectedOrder = result.data)
                     loadInstances(id)
@@ -243,15 +253,21 @@ class ProductionViewModel(
     private fun loadOrderExtras(orderId: Long) {
         viewModelScope.launch {
             when (val m = productionRepository.listMaterials(orderId)) {
-                is ApiResult.Success -> _uiState.value = _uiState.value.copy(materials = m.data)
+                is ApiResult.Success -> if (_uiState.value.selectedOrder?.id == orderId) {
+                    _uiState.value = _uiState.value.copy(materials = m.data)
+                }
                 is ApiResult.Error -> { }
             }
             when (val ec = productionRepository.listEngineeringChanges(orderId)) {
-                is ApiResult.Success -> _uiState.value = _uiState.value.copy(engineeringChanges = ec.data)
+                is ApiResult.Success -> if (_uiState.value.selectedOrder?.id == orderId) {
+                    _uiState.value = _uiState.value.copy(engineeringChanges = ec.data)
+                }
                 is ApiResult.Error -> { }
             }
             when (val nc = productionRepository.listNonconformities(objectType = "PRODUCTION", objectId = orderId)) {
-                is ApiResult.Success -> _uiState.value = _uiState.value.copy(nonconformities = nc.data)
+                is ApiResult.Success -> if (_uiState.value.selectedOrder?.id == orderId) {
+                    _uiState.value = _uiState.value.copy(nonconformities = nc.data)
+                }
                 is ApiResult.Error -> { }
             }
         }
@@ -328,7 +344,9 @@ class ProductionViewModel(
     private fun loadInstances(orderId: Long) {
         viewModelScope.launch {
             when (val result = productionRepository.listInstances(orderId)) {
-                is ApiResult.Success -> _uiState.value = _uiState.value.copy(instances = result.data)
+                is ApiResult.Success -> if (_uiState.value.selectedOrder?.id == orderId) {
+                    _uiState.value = _uiState.value.copy(instances = result.data)
+                }
                 is ApiResult.Error -> { }
             }
         }

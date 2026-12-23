@@ -107,6 +107,7 @@ import org.example.project.ui.projects.ProjectViewModel
 import org.example.project.ui.projects.ProjectTab
 import org.example.project.ui.projects.ProjectsScreen
 import org.example.project.ui.search.GlobalSearchBox
+import org.example.project.ui.search.SearchRoutes
 import org.example.project.ui.search.SearchViewModel
 import org.example.project.ui.tasks.TaskViewModel
 import org.example.project.ui.tasks.TasksScreen
@@ -494,6 +495,7 @@ fun MainScaffold(
     }
     val onOpenUser: (Long) -> Unit = { userId ->
         if (NavigationDestination.ADMIN in destinations) {
+            adminViewModel?.selectTab(org.example.project.ui.admin.AdminTab.USERS)
             adminViewModel?.selectUser(userId)
             selected = NavigationDestination.ADMIN
         }
@@ -501,6 +503,7 @@ fun MainScaffold(
     val onOpenSupplier: (Long) -> Unit = { supplierId ->
         if (NavigationDestination.DEMANDS in destinations && supplierViewModel != null) {
             supplyTab = org.example.project.ui.supplier.SupplyTab.SUPPLIERS
+            supplierViewModel.selectTab(org.example.project.ui.supplier.SupplierTab.SUPPLIERS)
             supplierViewModel.selectSupplier(supplierId)
             selected = NavigationDestination.DEMANDS
         }
@@ -686,19 +689,20 @@ fun MainScaffold(
                     onOpenProfile = { selected = NavigationDestination.PROFILE },
                     searchViewModel = searchViewModel,
                     layout = HeaderLayout.forWidth(maxWidth.value.toInt()),
-                    onOpenTask = onOpenTask,
-                    onOpenProject = onOpenProject,
-                    onOpenDocument = onOpenDocument,
-                    onOpenNomenclature = onOpenNomenclature,
-                    onOpenPurchaseOrder = { orderId -> onOpenPurchaseOrder(orderId, "") }
-                        .takeIf { NavigationDestination.DEMANDS in destinations || NavigationDestination.WMS in destinations },
-                    onOpenDemand = onOpenDemand.takeIf { NavigationDestination.DEMANDS in destinations },
-                    onOpenUser = onOpenUser.takeIf { NavigationDestination.ADMIN in destinations },
-                    onOpenSupplier = onOpenSupplier.takeIf {
-                        NavigationDestination.DEMANDS in destinations && supplierViewModel != null
-                    },
-                    onOpenReceipt = onOpenReceipt.takeIf { NavigationDestination.WMS in destinations },
-                    onOpenProductionOrder = onOpenProductionOrder.takeIf { NavigationDestination.PRODUCTION in destinations },
+                    searchRoutes = SearchRoutes(
+                        task = onOpenTask,
+                        project = onOpenProject,
+                        document = onOpenDocument.takeIf { NavigationDestination.DOCUMENTS in destinations },
+                        nomenclature = onOpenNomenclature.takeIf { wmsViewModel != null },
+                        purchaseOrder = if (purchaseOrderViewModel != null) {
+                            { id -> onOpenPurchaseOrder(id, "") }
+                        } else null,
+                        demand = onOpenDemand.takeIf { demandViewModel != null },
+                        user = onOpenUser.takeIf { adminViewModel != null && user.hasPermission("users", "read_any") },
+                        supplier = onOpenSupplier.takeIf { supplierViewModel != null },
+                        receipt = onOpenReceipt.takeIf { wmsViewModel != null },
+                        productionOrder = onOpenProductionOrder.takeIf { productionViewModel != null }
+                    ),
                     isFavorite = selected in favoriteDestinations,
                     onToggleFavorite = { onToggleFavorite(selected) },
                     unreadNotifications = unreadNotifications,
@@ -900,16 +904,7 @@ private fun TopBar(
     onOpenProfile: () -> Unit,
     searchViewModel: SearchViewModel,
     layout: HeaderLayout,
-    onOpenTask: (Long) -> Unit,
-    onOpenProject: (Long) -> Unit,
-    onOpenDocument: (Long) -> Unit,
-    onOpenNomenclature: (Long) -> Unit,
-    onOpenPurchaseOrder: ((Long) -> Unit)?,
-    onOpenDemand: ((Long) -> Unit)?,
-    onOpenUser: ((Long) -> Unit)?,
-    onOpenSupplier: ((Long) -> Unit)?,
-    onOpenReceipt: ((Long) -> Unit)?,
-    onOpenProductionOrder: ((Long) -> Unit)?,
+    searchRoutes: SearchRoutes,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     unreadNotifications: Int,
@@ -933,16 +928,7 @@ private fun TopBar(
     fun SearchField(modifier: Modifier) {
         GlobalSearchBox(
             viewModel = searchViewModel,
-            onOpenTask = onOpenTask,
-            onOpenProject = onOpenProject,
-            onOpenDocument = onOpenDocument,
-            onOpenNomenclature = onOpenNomenclature,
-            onOpenPurchaseOrder = onOpenPurchaseOrder,
-            onOpenDemand = onOpenDemand,
-            onOpenUser = onOpenUser,
-            onOpenSupplier = onOpenSupplier,
-            onOpenReceipt = onOpenReceipt,
-            onOpenProductionOrder = onOpenProductionOrder,
+            routes = searchRoutes,
             focusRequester = searchFocus,
             onClose = { mobileSearch = false },
             modifier = modifier

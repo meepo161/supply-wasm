@@ -86,36 +86,13 @@ fun GlobalSearchBox(
     viewModel: SearchViewModel,
     focusRequester: FocusRequester,
     onClose: () -> Unit,
-    onOpenTask: (Long) -> Unit,
-    onOpenProject: (Long) -> Unit,
-    onOpenDocument: ((Long) -> Unit)? = null,
-    onOpenNomenclature: ((Long) -> Unit)? = null,
-    onOpenPurchaseOrder: ((Long) -> Unit)? = null,
-    onOpenDemand: ((Long) -> Unit)? = null,
-    onOpenUser: ((Long) -> Unit)? = null,
-    onOpenSupplier: ((Long) -> Unit)? = null,
-    onOpenReceipt: ((Long) -> Unit)? = null,
-    onOpenProductionOrder: ((Long) -> Unit)? = null,
+    routes: SearchRoutes,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
     var expanded by remember { mutableStateOf(false) }
     val palette = LocalBrandPalette.current
-    val navigableTypes = SearchResultType.entries.filter { type ->
-        resultHandler(
-            searchResultAction(type),
-            onOpenTask,
-            onOpenProject,
-            onOpenDocument,
-            onOpenNomenclature,
-            onOpenPurchaseOrder,
-            onOpenDemand,
-            onOpenUser,
-            onOpenSupplier,
-            onOpenReceipt,
-            onOpenProductionOrder
-        ) != null
-    }.toSet()
+    val navigableTypes = routes.available
 
     val density = LocalDensity.current
     var fieldWidthPx by remember { mutableStateOf(0) }
@@ -123,20 +100,7 @@ fun GlobalSearchBox(
     // Переход к поддерживаемому результату закрывает список и очищает запрос.
     // Неподдерживаемые типы остаются на месте: их нельзя «открыть» фиктивным кликом.
     val openAndReset: (SearchResultRef) -> Unit = { ref ->
-        if (openResult(
-                ref,
-                onOpenTask,
-                onOpenProject,
-                onOpenDocument,
-                onOpenNomenclature,
-                onOpenPurchaseOrder,
-                onOpenDemand,
-                onOpenUser,
-                onOpenSupplier,
-                onOpenReceipt,
-                onOpenProductionOrder
-            )
-        ) {
+        if (routes.open(ref)) {
             expanded = false
             viewModel.clear()
             onClose()
@@ -274,62 +238,6 @@ fun GlobalSearchBox(
     LaunchedEffect(state.query) {
         if (state.query.isEmpty()) expanded = false
     }
-}
-
-internal fun openResult(
-    ref: SearchResultRef,
-    onOpenTask: (Long) -> Unit,
-    onOpenProject: (Long) -> Unit,
-    onOpenDocument: ((Long) -> Unit)?,
-    onOpenNomenclature: ((Long) -> Unit)?,
-    onOpenPurchaseOrder: ((Long) -> Unit)?,
-    onOpenDemand: ((Long) -> Unit)?,
-    onOpenUser: ((Long) -> Unit)? = null,
-    onOpenSupplier: ((Long) -> Unit)? = null,
-    onOpenReceipt: ((Long) -> Unit)? = null,
-    onOpenProductionOrder: ((Long) -> Unit)? = null
-): Boolean {
-    val handler = resultHandler(
-        searchResultAction(ref),
-        onOpenTask,
-        onOpenProject,
-        onOpenDocument,
-        onOpenNomenclature,
-        onOpenPurchaseOrder,
-        onOpenDemand,
-        onOpenUser,
-        onOpenSupplier,
-        onOpenReceipt,
-        onOpenProductionOrder
-    ) ?: return false
-    handler(if (searchResultAction(ref) == SearchResultAction.TASK) ref.parentId ?: ref.id else ref.id)
-    return true
-}
-
-private fun resultHandler(
-    action: SearchResultAction,
-    onOpenTask: (Long) -> Unit,
-    onOpenProject: (Long) -> Unit,
-    onOpenDocument: ((Long) -> Unit)?,
-    onOpenNomenclature: ((Long) -> Unit)?,
-    onOpenPurchaseOrder: ((Long) -> Unit)?,
-    onOpenDemand: ((Long) -> Unit)?,
-    onOpenUser: ((Long) -> Unit)?,
-    onOpenSupplier: ((Long) -> Unit)?,
-    onOpenReceipt: ((Long) -> Unit)?,
-    onOpenProductionOrder: ((Long) -> Unit)?
-): ((Long) -> Unit)? = when (action) {
-    SearchResultAction.TASK -> onOpenTask
-    SearchResultAction.PROJECT -> onOpenProject
-    SearchResultAction.DOCUMENT -> onOpenDocument
-    SearchResultAction.NOMENCLATURE -> onOpenNomenclature
-    SearchResultAction.PURCHASE_ORDER -> onOpenPurchaseOrder
-    SearchResultAction.DEMAND -> onOpenDemand
-    SearchResultAction.USER -> onOpenUser
-    SearchResultAction.SUPPLIER -> onOpenSupplier
-    SearchResultAction.RECEIPT -> onOpenReceipt
-    SearchResultAction.PRODUCTION_ORDER -> onOpenProductionOrder
-    SearchResultAction.UNSUPPORTED -> null
 }
 
 @Composable

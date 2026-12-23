@@ -152,32 +152,37 @@ data class SearchResultRef(
     val parentId: Long? = null
 )
 
-/** Действия, которые глобальный поиск умеет выполнить без потери контекста. */
-enum class SearchResultAction {
-    TASK,
-    PROJECT,
-    DOCUMENT,
-    NOMENCLATURE,
-    PURCHASE_ORDER,
-    DEMAND,
-    USER,
-    SUPPLIER,
-    RECEIPT,
-    PRODUCTION_ORDER,
-    UNSUPPORTED
-}
+/** One set of available routes for clicks, keyboard navigation and disabled rows. */
+class SearchRoutes(
+    private val task: (Long) -> Unit,
+    private val project: (Long) -> Unit,
+    private val document: ((Long) -> Unit)? = null,
+    private val nomenclature: ((Long) -> Unit)? = null,
+    private val purchaseOrder: ((Long) -> Unit)? = null,
+    private val demand: ((Long) -> Unit)? = null,
+    private val user: ((Long) -> Unit)? = null,
+    private val supplier: ((Long) -> Unit)? = null,
+    private val receipt: ((Long) -> Unit)? = null,
+    private val productionOrder: ((Long) -> Unit)? = null
+) {
+    private fun handler(type: SearchResultType): ((Long) -> Unit)? = when (type) {
+        SearchResultType.TASK, SearchResultType.MESSAGE -> task
+        SearchResultType.PROJECT -> project
+        SearchResultType.DOCUMENT -> document
+        SearchResultType.NOMENCLATURE -> nomenclature
+        SearchResultType.PURCHASE_ORDER -> purchaseOrder
+        SearchResultType.DEMAND -> demand
+        SearchResultType.USER -> user
+        SearchResultType.SUPPLIER -> supplier
+        SearchResultType.RECEIPT -> receipt
+        SearchResultType.PRODUCTION_ORDER -> productionOrder
+    }
 
-fun searchResultAction(type: SearchResultType): SearchResultAction = when (type) {
-    SearchResultType.TASK, SearchResultType.MESSAGE -> SearchResultAction.TASK
-    SearchResultType.PROJECT -> SearchResultAction.PROJECT
-    SearchResultType.DOCUMENT -> SearchResultAction.DOCUMENT
-    SearchResultType.NOMENCLATURE -> SearchResultAction.NOMENCLATURE
-    SearchResultType.PURCHASE_ORDER -> SearchResultAction.PURCHASE_ORDER
-    SearchResultType.DEMAND -> SearchResultAction.DEMAND
-    SearchResultType.USER -> SearchResultAction.USER
-    SearchResultType.SUPPLIER -> SearchResultAction.SUPPLIER
-    SearchResultType.RECEIPT -> SearchResultAction.RECEIPT
-    SearchResultType.PRODUCTION_ORDER -> SearchResultAction.PRODUCTION_ORDER
-}
+    val available = SearchResultType.entries.filterTo(mutableSetOf()) { handler(it) != null }
 
-fun searchResultAction(ref: SearchResultRef): SearchResultAction = searchResultAction(ref.type)
+    fun open(ref: SearchResultRef): Boolean {
+        val navigate = handler(ref.type) ?: return false
+        navigate(if (ref.type == SearchResultType.MESSAGE) ref.parentId ?: ref.id else ref.id)
+        return true
+    }
+}
