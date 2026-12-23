@@ -38,13 +38,16 @@ jobs:
           key: gradle-${{ runner.os }}-${{ github.run_id }}
           restore-keys: |
             gradle-${{ runner.os }}-
-      - name: Compile Server & Wasm Web Distribution
+      - name: Compile Server
         run: |
           set -o pipefail
-          ./gradlew --no-daemon :server:compileKotlin :app:webApp:wasmJsBrowserDistribution 2>&1 | tee build-compile.log || {
+          ./gradlew --no-daemon :server:compileKotlin 2>&1 | tee build-compile.log || {
             { (grep -E "^e: " build-compile.log | head -10 || true); echo "...TAIL..."; tail -c 2500 build-compile.log; } | base64 -w0 | fold -w 500 | while IFS= read -r chunk; do echo "::error::LOG $chunk"; done
             exit 1
           }
+      - name: Build production Wasm distribution
+        # The Wasm linker needs more than the default 3 GiB heap.
+        run: ./gradlew --no-daemon --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process "-Dorg.gradle.jvmargs=-Xmx4608m -Dfile.encoding=UTF-8" :app:webApp:wasmJsBrowserDistribution
       - name: Run Server & Client Tests
         run: |
           set -o pipefail
