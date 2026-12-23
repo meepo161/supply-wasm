@@ -142,6 +142,41 @@ class BomViewModel(
         selectRevision(revision.id)
     }
 
+    /** Refreshes BOM lists and the open model/revision without disturbing forms. */
+    fun refreshFromSync() {
+        viewModelScope.launch {
+            val initial = _uiState.value
+            val modelId = initial.selectedModel?.id
+            val revisionId = initial.selectedRevision?.id
+            val models = bomRepository.listModels()
+            val revisions = modelId?.let { bomRepository.listRevisions(it) }
+            val revision = revisionId?.let { bomRepository.getRevision(it) }
+            val lines = revisionId?.let { bomRepository.listLines(it) }
+            val current = _uiState.value
+            // Do not let a response for the previous card replace a newly
+            // selected card while the user is working in a dialog.
+            if (current.selectedModel?.id != modelId || current.selectedRevision?.id != revisionId) {
+                _uiState.value = current.copy(
+                    models = (models as? ApiResult.Success<List<ProductModelDto>>)?.data ?: current.models
+                )
+                return@launch
+            }
+            _uiState.value = current.copy(
+                models = (models as? ApiResult.Success<List<ProductModelDto>>)?.data ?: current.models,
+                selectedModel = modelId?.let { id ->
+                    (models as? ApiResult.Success<List<ProductModelDto>>)?.data?.firstOrNull { it.id == id }
+                        ?: current.selectedModel
+                } ?: current.selectedModel,
+                revisions = (revisions as? ApiResult.Success<List<org.example.project.dto.BomRevisionSummaryDto>>)?.data
+                    ?: current.revisions,
+                selectedRevision = (revision as? ApiResult.Success<org.example.project.dto.BomRevisionDto>)?.data
+                    ?: current.selectedRevision,
+                revisionLines = (lines as? ApiResult.Success<List<org.example.project.dto.BomLineDto>>)?.data
+                    ?: current.revisionLines
+            )
+        }
+    }
+
     fun hasPermission(resource: String, action: String): Boolean =
         currentUser.hasPermission(resource, action)
 

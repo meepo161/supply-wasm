@@ -155,6 +155,46 @@ class ProductionViewModel(
         }
     }
 
+    /** Refreshes sync-owned lists and the open order without toggling loading UI. */
+    fun refreshFromSync() {
+        viewModelScope.launch {
+            val initial = _uiState.value
+            val selectedId = initial.selectedOrder?.id
+            val orders = productionRepository.listOrders(
+                projectId = initial.projectFilter,
+                status = initial.statusFilter
+            )
+            val order = selectedId?.let { productionRepository.getOrder(it) }
+            val instances = selectedId?.let { productionRepository.listInstances(it) }
+            val materials = selectedId?.let { productionRepository.listMaterials(it) }
+            val changes = selectedId?.let { productionRepository.listEngineeringChanges(it) }
+            val nonconformities = selectedId?.let {
+                productionRepository.listNonconformities(objectType = "PRODUCTION", objectId = it)
+            }
+            val current = _uiState.value
+            // A user may have opened another order while requests were in flight.
+            // Never apply the old detail to the new selection.
+            if (current.selectedOrder?.id != selectedId) {
+                if (orders is ApiResult.Success) {
+                    _uiState.value = current.copy(orders = orders.data)
+                }
+                return@launch
+            }
+            _uiState.value = current.copy(
+                orders = (orders as? ApiResult.Success<List<ProductionOrderDto>>)?.data ?: current.orders,
+                selectedOrder = (order as? ApiResult.Success<ProductionOrderDto>)?.data ?: current.selectedOrder,
+                instances = (instances as? ApiResult.Success<List<org.example.project.dto.ProductInstanceDto>>)?.data
+                    ?: current.instances,
+                materials = (materials as? ApiResult.Success<List<org.example.project.dto.ProductionOrderMaterialDto>>)?.data
+                    ?: current.materials,
+                engineeringChanges = (changes as? ApiResult.Success<List<org.example.project.dto.EngineeringChangeImpactDto>>)?.data
+                    ?: current.engineeringChanges,
+                nonconformities = (nonconformities as? ApiResult.Success<List<org.example.project.dto.NonconformityDto>>)?.data
+                    ?: current.nonconformities
+            )
+        }
+    }
+
     private fun loadProjects() {
         viewModelScope.launch {
             when (val result = projectRepository.list()) {
