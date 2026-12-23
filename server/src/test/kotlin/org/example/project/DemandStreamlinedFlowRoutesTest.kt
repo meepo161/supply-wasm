@@ -160,6 +160,7 @@ class DemandStreamlinedFlowRoutesTest {
             CreateSupplierOfferRequest(
                 demandId = demand.header.id,
                 supplierId = supplier2.supplier.id,
+                currency = "USD",
                 deliveryDays = 3,
                 lines = listOf(SupplierOfferLineInput(demandLineId, "12", "140.00", "20")),
                 idempotencyKey = "offer2-${UUID.randomUUID()}",
@@ -230,6 +231,7 @@ class DemandStreamlinedFlowRoutesTest {
         assertTrue(listedHeader.isPaid)
         assertEquals("Ведущий Иванов", listedHeader.initiatorName)
         assertEquals("ООО Поставщик-2", listedHeader.selectedSupplierName)
+        assertEquals("USD", listedHeader.selectedCurrency)
 
         // Склад видит оплаченный заказ в GET /api/wms/receipts/expected
         val expectedResp = keeperClient.get("/api/wms/receipts/expected")

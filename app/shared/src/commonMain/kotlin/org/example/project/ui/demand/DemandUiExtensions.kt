@@ -61,7 +61,7 @@ fun demandStageLabel(demand: DemandHeaderDto, offersCount: Int?): String = when 
         append("Ждёт оформления заказа")
         val details = listOfNotNull(
             demand.selectedSupplierName,
-            demand.selectedGrossTotal?.let { ErpFormat.money(it) }
+            demand.selectedGrossTotal?.let { ErpFormat.money(it, demand.selectedCurrency ?: "RUB") }
         )
         if (details.isNotEmpty()) {
             append(" (").append(details.joinToString(", ")).append(")")

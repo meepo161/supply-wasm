@@ -196,7 +196,7 @@ private fun DemandListPage(
         var urgentOrRisk = 0
         var waitingOffers = 0
         var waitingOrder = 0
-        var unpaidTotal = 0.0
+        val unpaidTotals = linkedMapOf<String, Double>()
         state.demands.forEach { d ->
             val offersCount = if (state.offersCountLoaded) state.offersCountByDemand[d.id] ?: 0 else null
             val stage = demandStage(d, offersCount)
@@ -211,10 +211,13 @@ private fun DemandListPage(
             if (stage == DemandStageFilter.WAITING_OFFERS) waitingOffers++
             if (stage == DemandStageFilter.WAITING_PAYMENT) waitingOrder++
             if (!d.isPaid && d.status != DemandStatus.CANCELLED) {
-                unpaidTotal += d.selectedGrossTotal?.toDoubleSafe() ?: 0.0
+                d.selectedGrossTotal?.toDoubleSafe()?.let { amount ->
+                    val currency = d.selectedCurrency?.uppercase() ?: "RUB"
+                    unpaidTotals[currency] = (unpaidTotals[currency] ?: 0.0) + amount
+                }
             }
         }
-        listOf(inWork, urgentOrRisk, waitingOffers, waitingOrder) to unpaidTotal
+        listOf(inWork, urgentOrRisk, waitingOffers, waitingOrder) to unpaidTotals
     }
 
     val filteredDemands = remember(
@@ -297,7 +300,7 @@ private fun DemandListPage(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        val (counts, unpaidTotal) = kpiSummary
+                        val (counts, unpaidTotals) = kpiSummary
                         DemandKpiPill("В работе: ${counts[0]}", Brand.Blue) {
                             viewModel.resetFilters()
                         }
@@ -315,9 +318,12 @@ private fun DemandListPage(
                                 viewModel.updateStageFilter(DemandStageFilter.WAITING_PAYMENT)
                             }
                         }
-                        if (unpaidTotal > 0.0) {
-                            val rounded = kotlin.math.round(unpaidTotal * 100.0) / 100.0
-                            DemandKpiPill("К оплате: ${ErpFormat.money(rounded.toString(), "RUB")}", Brand.Teal) {
+                        if (unpaidTotals.isNotEmpty()) {
+                            val totalsLabel = unpaidTotals.entries.joinToString(" · ") { (currency, total) ->
+                                val rounded = kotlin.math.round(total * 100.0) / 100.0
+                                ErpFormat.money(rounded.toString(), currency)
+                            }
+                            DemandKpiPill("К оплате: $totalsLabel", Brand.Teal) {
                                 viewModel.updateStageFilter(DemandStageFilter.WAITING_PAYMENT)
                             }
                         }
@@ -739,7 +745,9 @@ private fun DemandRegistryCard(
                     )
                 }
                 demand.selectedSupplierName?.let { sup ->
-                    val sum = demand.selectedGrossTotal?.let { " · ${ErpFormat.money(it, "RUB")}" } ?: ""
+                    val sum = demand.selectedGrossTotal?.let {
+                        " · ${ErpFormat.money(it, demand.selectedCurrency ?: "RUB")}"
+                    } ?: ""
                     Text(
                         text = "Поставщик: $sup$sum",
                         style = MaterialTheme.typography.bodySmall,
@@ -992,7 +1000,12 @@ private fun DemandCockpitHeader(
                             StatusHintBanner(text = "Заказан · ожидает приёмки на складе", accent = Brand.Teal)
                         }
                         hasSelectedOffer -> {
-                            val info = listOfNotNull(header.selectedSupplierName, header.selectedGrossTotal?.let { ErpFormat.money(it) })
+                            val info = listOfNotNull(
+                                header.selectedSupplierName,
+                                header.selectedGrossTotal?.let {
+                                    ErpFormat.money(it, header.selectedCurrency ?: "RUB")
+                                }
+                            )
                                 .joinToString(", ")
                             StatusHintBanner(
                                 text = if (viewModel.canOrder()) {
@@ -1824,7 +1837,7 @@ private fun DemandPaymentAndWarehouseBlock(
                     ) {
                         grossTotal?.let {
                             Text(
-                                text = "Сумма: ${ErpFormat.money(it, selectedOffer?.currency ?: order?.currency ?: "RUB")}",
+                                text = "Сумма: ${ErpFormat.money(it, header.selectedCurrency ?: selectedOffer?.currency ?: order?.currency ?: "RUB")}",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium
                             )

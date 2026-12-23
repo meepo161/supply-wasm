@@ -1033,7 +1033,9 @@ private fun ActiveDemandsSection(
                                     )
                                 }
                                 d.selectedSupplierName?.let { sup ->
-                                    val sum = d.selectedGrossTotal?.let { " · ${org.example.project.ui.theme.ErpFormat.money(it, "RUB")}" } ?: ""
+                                    val sum = d.selectedGrossTotal?.let {
+                                        " · ${org.example.project.ui.theme.ErpFormat.money(it, d.selectedCurrency ?: "RUB")}"
+                                    } ?: ""
                                     Text(
                                         text = "$sup$sum",
                                         style = MaterialTheme.typography.bodySmall,

@@ -361,6 +361,7 @@ class DemandRepository(private val dsl: DSLContext) {
     data class DemandHeaderEnrichment(
         val selectedSupplierName: String? = null,
         val selectedGrossTotal: String? = null,
+        val selectedCurrency: String? = null,
         val isPaid: Boolean = false,
         val paidAt: String? = null
     )
@@ -388,7 +389,7 @@ class DemandRepository(private val dsl: DSLContext) {
         val placeholders = distinctDemandIds.joinToString(",") { "?" }
         val selectedRows = dsl.fetch(
             """
-            SELECT so.demand_id, s.name AS supplier_name, sot.gross_total
+            SELECT so.demand_id, s.name AS supplier_name, so.currency, sot.gross_total
             FROM supplier_offers so
                      JOIN suppliers s ON s.id = so.supplier_id
                      LEFT JOIN supplier_offer_totals sot ON sot.offer_id = so.id
@@ -400,7 +401,7 @@ class DemandRepository(private val dsl: DSLContext) {
 
         val orderRows = dsl.fetch(
             """
-            SELECT pod.demand_id, po.paid_at, s.name AS supplier_name, pot.gross_total
+            SELECT pod.demand_id, po.paid_at, po.currency, s.name AS supplier_name, pot.gross_total
             FROM purchase_order_demands pod
                      JOIN purchase_orders po ON po.id = pod.purchase_order_id
                      JOIN suppliers s ON s.id = po.supplier_id
@@ -418,11 +419,14 @@ class DemandRepository(private val dsl: DSLContext) {
             val paidTimestamps = orders.mapNotNull { it.get("paid_at", OffsetDateTime::class.java) }
             val supplierName = selected?.get("supplier_name", String::class.java)
                 ?: orders.firstOrNull()?.get("supplier_name", String::class.java)
+            val currency = selected?.get("currency", String::class.java)
+                ?: orders.firstOrNull()?.get("currency", String::class.java)
             val grossTotal = selected?.get("gross_total", BigDecimal::class.java)
                 ?: orders.firstOrNull()?.get("gross_total", BigDecimal::class.java)
             DemandHeaderEnrichment(
                 selectedSupplierName = supplierName,
                 selectedGrossTotal = grossTotal?.toPlainString(),
+                selectedCurrency = currency,
                 isPaid = paidTimestamps.isNotEmpty(),
                 paidAt = paidTimestamps.maxOrNull()?.toString()
             )
