@@ -673,7 +673,11 @@ private fun ConversationComposer(
         ) {
             state.pendingFiles.forEach { file ->
                 androidx.compose.runtime.key(file.bytes) {
-                    PendingAttachmentRow(file, onRemove = { viewModel?.removePendingFile(file) ?: onClearFile() })
+                    PendingAttachmentRow(
+                        file,
+                        enabled = !state.isSending,
+                        onRemove = { viewModel?.removePendingFile(file) ?: onClearFile() }
+                    )
                 }
             }
         }

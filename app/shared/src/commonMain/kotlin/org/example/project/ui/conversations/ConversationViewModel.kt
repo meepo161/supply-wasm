@@ -579,6 +579,7 @@ class ConversationViewModel(
 
     fun clearPendingFile() {
         val selected = _uiState.value.selectedConversation ?: return
+        if (_uiState.value.messages.isSending) return
         localState.setFiles(selected.localKey(), emptyList())
         _uiState.value = _uiState.value.copy(
             messages = _uiState.value.messages.copy(pendingFiles = emptyList())
@@ -587,6 +588,7 @@ class ConversationViewModel(
 
     fun removePendingFile(file: AttachmentFileData) {
         val selected = _uiState.value.selectedConversation ?: return
+        if (_uiState.value.messages.isSending) return
         val key = selected.localKey()
         localState.setFiles(key, localState.files(key).filterNot { it === file })
         _uiState.value = _uiState.value.copy(

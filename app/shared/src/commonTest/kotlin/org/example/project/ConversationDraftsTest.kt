@@ -468,6 +468,29 @@ class ConversationHistoryGenerationTest {
 class ConversationSendMutationTest {
 
     @Test
+    fun `pending attachments cannot be removed while send is in flight`() = runViewModelImmediate {
+        val repository = FakeConversationRepository()
+        repository.sendGate = kotlinx.coroutines.CompletableDeferred()
+        val viewModel = testViewModel(repository)
+        val conversation = ConversationDto(1, ConversationKind.DIRECT, canWrite = true)
+        val file = AttachmentFileData("upload.txt", "text/plain", byteArrayOf(7))
+
+        viewModel.selectConversation(conversation)
+        viewModel.updateDraft("upload")
+        viewModel.addPastedFile(file)
+        viewModel.sendMessage()
+
+        assertTrue(viewModel.uiState.value.messages.isSending)
+        viewModel.removePendingFile(file)
+        viewModel.clearPendingFile()
+        assertEquals(listOf(file), viewModel.uiState.value.messages.pendingFiles)
+
+        repository.sendGate?.complete(org.example.project.data.ApiResult.Success(sentMessage(1)))
+        assertTrue(viewModel.uiState.value.messages.pendingFiles.isEmpty())
+        viewModel.closeConversation()
+    }
+
+    @Test
     fun `success preserves draft edited while request is pending`() = runViewModelImmediate {
         val repository = FakeConversationRepository()
         repository.sendGate = kotlinx.coroutines.CompletableDeferred()

@@ -3,6 +3,7 @@ package org.example.project.ui.notifications
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,8 +28,11 @@ class NotificationViewModel(
     private val notificationRepository: NotificationRepository,
     private val taskRepository: TaskRepository,
     private val conversationRepository: ConversationRepository,
-    val currentUser: UserDto
+    val currentUser: UserDto,
+    coroutineScope: CoroutineScope? = null
 ) : ViewModel() {
+
+    private val coroutineScope = coroutineScope ?: viewModelScope
 
     private val _uiState = MutableStateFlow(NotificationUiState())
     val uiState: StateFlow<NotificationUiState> = _uiState.asStateFlow()
@@ -47,7 +51,7 @@ class NotificationViewModel(
 
     fun loadNotifications() {
         _uiState.value = _uiState.value.copy(isLoading = true, operationError = null)
-        viewModelScope.launch {
+        coroutineScope.launch {
             when (val result = notificationRepository.listNotifications(limit = 50)) {
                 is ApiResult.Success -> {
                     val page = result.data
@@ -76,7 +80,7 @@ class NotificationViewModel(
     fun loadMore() {
         val after = _uiState.value.nextAfter ?: return
         _uiState.value = _uiState.value.copy(isLoading = true, operationError = null)
-        viewModelScope.launch {
+        coroutineScope.launch {
             when (val result = notificationRepository.listNotifications(limit = 50, after = after)) {
                 is ApiResult.Success -> {
                     val page = result.data
@@ -98,7 +102,7 @@ class NotificationViewModel(
 
     fun markRead(notification: NotificationDto) {
         if (notification.isRead) return
-        viewModelScope.launch {
+        coroutineScope.launch {
             when (val result = notificationRepository.markRead(notification.id)) {
                 is ApiResult.Success -> {
                     val updated = result.data
@@ -114,7 +118,7 @@ class NotificationViewModel(
     }
 
     fun markAllRead() {
-        viewModelScope.launch {
+        coroutineScope.launch {
             when (val result = notificationRepository.markAllRead()) {
                 is ApiResult.Success -> {
                     _uiState.value = _uiState.value.copy(
@@ -128,7 +132,7 @@ class NotificationViewModel(
 
     fun openTask(taskId: Long, onAccessGranted: (Long) -> Unit) {
         _uiState.value = _uiState.value.copy(operationError = null)
-        viewModelScope.launch {
+        coroutineScope.launch {
             when (val result = taskRepository.get(taskId)) {
                 is ApiResult.Success -> onAccessGranted(result.data.id)
                 is ApiResult.Error -> _uiState.value = _uiState.value.copy(operationError = result.error)
@@ -146,7 +150,7 @@ class NotificationViewModel(
     ) {
         if (pendingOpenJob?.isActive == true) return
         val eventId = BrowserNotifications.consumePendingEventId() ?: return
-        pendingOpenJob = viewModelScope.launch {
+        pendingOpenJob = coroutineScope.launch {
             when (val result = notificationRepository.listNotifications(limit = 1, after = eventId - 1)) {
                 is ApiResult.Success -> {
                     result.data.notifications.find { it.id == eventId }?.let { notification ->
@@ -197,7 +201,7 @@ class NotificationViewModel(
         }
         if (notification.entityType.equals("CONVERSATION", ignoreCase = true)) {
             _uiState.value = _uiState.value.copy(operationError = null)
-            viewModelScope.launch {
+            coroutineScope.launch {
                 when (val result = conversationRepository.get(notification.entityId)) {
                     is ApiResult.Success -> {
                         val conversation = result.data
@@ -239,7 +243,7 @@ class NotificationViewModel(
 
     private fun startRealtime() {
         realtimeJob?.cancel()
-        realtimeJob = viewModelScope.launch {
+        realtimeJob = coroutineScope.launch {
             var attempt = 0
             while (isActive) {
                 try {
@@ -301,8 +305,15 @@ class NotificationViewModel(
     }
 
     override fun onCleared() {
-        realtimeJob?.cancel()
+        close()
         super.onCleared()
+    }
+
+    fun close() {
+        realtimeJob?.cancel()
+        realtimeJob = null
+        pendingOpenJob?.cancel()
+        pendingOpenJob = null
     }
 
     private companion object {
