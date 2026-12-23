@@ -4,7 +4,6 @@ import org.example.project.dto.*
 import org.example.project.exception.ConflictException
 import org.example.project.exception.NotFoundException
 import org.example.project.exception.ValidationException
-import org.example.project.generated.jooq.tables.BomLines.BOM_LINES
 import org.example.project.generated.jooq.tables.EngineeringChangeImpacts.ENGINEERING_CHANGE_IMPACTS
 import org.example.project.generated.jooq.tables.InstanceComponents.INSTANCE_COMPONENTS
 import org.example.project.generated.jooq.tables.Lots.LOTS
@@ -20,6 +19,7 @@ import org.example.project.generated.jooq.tables.StockBalance.STOCK_BALANCE
 import org.example.project.generated.jooq.tables.StockMovement.STOCK_MOVEMENT
 import org.example.project.generated.jooq.tables.StorageLocations.STORAGE_LOCATIONS
 import org.example.project.model.CurrentUser
+import org.example.project.repository.BomRepository
 import org.jooq.DSLContext
 import org.jooq.TransactionalCallable
 import org.jooq.impl.DSL
@@ -81,15 +81,30 @@ class ProductionExtrasService(
         currentUser.requirePermission("production", "manage")
         val order = dsl.selectFrom(PRODUCTION_ORDERS).where(PRODUCTION_ORDERS.ID.eq(orderId)).fetchOne()
             ?: throw NotFoundException("production_order", orderId)
-        val lines = dsl.select(BOM_LINES.CHILD_NOMENCLATURE_ID, BOM_LINES.QUANTITY, BOM_LINES.UNIT)
-            .from(BOM_LINES)
-            .where(BOM_LINES.REVISION_ID.eq(order.bomRevisionId))
-            .fetch()
+        // The material list is keyed by nomenclature, so initialize it from
+        // the exploded BOM rather than multiplying every raw line by the
+        // order quantity. This preserves nested quantities, loss and
+        // consumption rates and merges repeated components correctly.
+        val explosion = BomExplosionCalculator(BomRepository(dsl)).explode(
+            order.bomRevisionId,
+            order.plannedQuantity.toBigDecimal()
+        )
+        val unitsByNomenclature = explosion.lines
+            .groupBy { it.nomenclatureId }
+            .mapValues { (nomId, lines) ->
+                val units = lines.map { it.unit }.distinct()
+                if (units.size != 1) {
+                    throw ValidationException(
+                        "BOM component $nomId is used with different units: ${units.joinToString()}",
+                        mapOf("unit" to "inconsistent")
+                    )
+                }
+                units.single()
+            }
         dsl.transaction { _ ->
-            for (line in lines) {
-                val nomId = line.get(BOM_LINES.CHILD_NOMENCLATURE_ID)!!
-                val qty = line.get(BOM_LINES.QUANTITY)!! * order.plannedQuantity.toBigDecimal()
-                val unit = line.get(BOM_LINES.UNIT)!!
+            for ((nomId, qty) in explosion.totalRequired) {
+                val unit = unitsByNomenclature[nomId]
+                    ?: throw ConflictException("BOM explosion has no unit for nomenclature $nomId")
                 val exists = dsl.fetchExists(
                     dsl.selectOne().from(PRODUCTION_ORDER_MATERIALS)
                         .where(PRODUCTION_ORDER_MATERIALS.PRODUCTION_ORDER_ID.eq(orderId))
@@ -116,82 +131,91 @@ class ProductionExtrasService(
         currentUser: CurrentUser
     ): ProductionOrderMaterialDto {
         currentUser.requirePermission("production", "manage")
-        val order = dsl.selectFrom(PRODUCTION_ORDERS).where(PRODUCTION_ORDERS.ID.eq(orderId)).fetchOne()
-            ?: throw NotFoundException("production_order", orderId)
-        if (order.status in setOf("COMPLETED", "CANCELLED")) {
-            throw ConflictException("Cannot allocate material for order in status ${order.status}")
-        }
-        val mat = dsl.selectFrom(PRODUCTION_ORDER_MATERIALS)
-            .where(PRODUCTION_ORDER_MATERIALS.ID.eq(materialId))
-            .and(PRODUCTION_ORDER_MATERIALS.PRODUCTION_ORDER_ID.eq(orderId))
-            .fetchOne() ?: throw NotFoundException("production_order_material", materialId)
-        if ((mat.version ?: 0L) != request.version) throw ConflictException("Material version conflict")
         val qty = request.quantity.trim().replace(" ", "").replace(',', '.').toBigDecimalOrNull()
             ?: throw ValidationException("Invalid quantity")
         if (qty <= BigDecimal.ZERO) throw ValidationException("Quantity must be > 0")
 
-        val locationId = dsl.select(STOCK_BALANCE.LOCATION_ID)
-            .from(STOCK_BALANCE)
-            .join(STORAGE_LOCATIONS).on(STORAGE_LOCATIONS.ID.eq(STOCK_BALANCE.LOCATION_ID))
-            .where(STOCK_BALANCE.WAREHOUSE_ID.eq(request.warehouseId))
-            .and(STOCK_BALANCE.NOMENCLATURE_ID.eq(mat.nomenclatureId))
-            .and(STORAGE_LOCATIONS.ACTIVE.isTrue)
-            .and(STORAGE_LOCATIONS.PURPOSE.notIn("QUARANTINE", "DEFECT", "TEMPORARY"))
-            .and(STOCK_BALANCE.PHYSICAL_QTY.minus(STOCK_BALANCE.RESERVED_QTY).ge(qty))
-            .orderBy(STOCK_BALANCE.PHYSICAL_QTY.desc())
-            .limit(1)
-            .fetchOne(STOCK_BALANCE.LOCATION_ID)
-            ?: dsl.select(STORAGE_LOCATIONS.ID)
-                .from(STORAGE_LOCATIONS)
-                .where(STORAGE_LOCATIONS.WAREHOUSE_ID.eq(request.warehouseId))
+        dsl.transactionResult(TransactionalCallable {
+            val order = dsl.selectFrom(PRODUCTION_ORDERS).where(PRODUCTION_ORDERS.ID.eq(orderId)).fetchOne()
+                ?: throw NotFoundException("production_order", orderId)
+            if (order.status in setOf("COMPLETED", "CANCELLED")) {
+                throw ConflictException("Cannot allocate material for order in status ${order.status}")
+            }
+            val mat = dsl.selectFrom(PRODUCTION_ORDER_MATERIALS)
+                .where(PRODUCTION_ORDER_MATERIALS.ID.eq(materialId))
+                .and(PRODUCTION_ORDER_MATERIALS.PRODUCTION_ORDER_ID.eq(orderId))
+                .forUpdate()
+                .fetchOne() ?: throw NotFoundException("production_order_material", materialId)
+            if ((mat.version ?: 0L) != request.version) throw ConflictException("Material version conflict")
+
+            val previousReservation = mat.reservationId?.let { reservationId ->
+                dsl.selectFrom(RESERVATIONS)
+                    .where(RESERVATIONS.ID.eq(reservationId))
+                    .forUpdate()
+                    .fetchOne()
+            }
+            if (mat.allocatedQty > mat.consumedQty && previousReservation?.status != "RELEASED") {
+                throw ConflictException("Material already has an open allocation; consume or release it first")
+            }
+            val allocatedBefore = if (previousReservation?.status == "RELEASED") {
+                // A released quantity is no longer allocated; retain only the
+                // amount already consumed before creating the next reservation.
+                mat.consumedQty
+            } else {
+                mat.allocatedQty
+            }
+
+            val locationId = dsl.select(STOCK_BALANCE.LOCATION_ID)
+                .from(STOCK_BALANCE)
+                .join(STORAGE_LOCATIONS).on(STORAGE_LOCATIONS.ID.eq(STOCK_BALANCE.LOCATION_ID))
+                .where(STOCK_BALANCE.WAREHOUSE_ID.eq(request.warehouseId))
+                .and(STOCK_BALANCE.NOMENCLATURE_ID.eq(mat.nomenclatureId))
                 .and(STORAGE_LOCATIONS.ACTIVE.isTrue)
                 .and(STORAGE_LOCATIONS.PURPOSE.notIn("QUARANTINE", "DEFECT", "TEMPORARY"))
-                .orderBy(STORAGE_LOCATIONS.ID.asc())
+                .and(STOCK_BALANCE.PHYSICAL_QTY.minus(STOCK_BALANCE.RESERVED_QTY).ge(qty))
+                .orderBy(STOCK_BALANCE.PHYSICAL_QTY.desc())
                 .limit(1)
-                .fetchOne(STORAGE_LOCATIONS.ID)
-            ?: throw ValidationException("No active storage location found for warehouse ${request.warehouseId}")
+                .fetchOne(STOCK_BALANCE.LOCATION_ID)
+                ?: dsl.select(STORAGE_LOCATIONS.ID)
+                    .from(STORAGE_LOCATIONS)
+                    .where(STORAGE_LOCATIONS.WAREHOUSE_ID.eq(request.warehouseId))
+                    .and(STORAGE_LOCATIONS.ACTIVE.isTrue)
+                    .and(STORAGE_LOCATIONS.PURPOSE.notIn("QUARANTINE", "DEFECT", "TEMPORARY"))
+                    .orderBy(STORAGE_LOCATIONS.ID.asc())
+                    .limit(1)
+                    .fetchOne(STORAGE_LOCATIONS.ID)
+                ?: throw ValidationException("No active storage location found for warehouse ${request.warehouseId}")
 
-        val reservation = wmsService.createReservation(
-            CreateReservationRequest(
-                warehouseId = request.warehouseId,
-                locationId = locationId,
-                nomenclatureId = mat.nomenclatureId,
-                quantity = qty.toPlainString(),
-                reasonType = ReservationReasonType.PRODUCTION_ORDER,
-                reasonNote = "Production order #$orderId"
-            ),
-            currentUser
-        )
-        try {
-            dsl.transaction { _ ->
-                val updated = dsl.update(PRODUCTION_ORDER_MATERIALS)
-                    .set(PRODUCTION_ORDER_MATERIALS.ALLOCATED_QTY, PRODUCTION_ORDER_MATERIALS.ALLOCATED_QTY.plus(qty))
-                    .set(PRODUCTION_ORDER_MATERIALS.WAREHOUSE_ID, request.warehouseId)
-                    .set(PRODUCTION_ORDER_MATERIALS.RESERVATION_ID, reservation.id)
-                    .set(PRODUCTION_ORDER_MATERIALS.UPDATED_AT, OffsetDateTime.now())
-                    .set(PRODUCTION_ORDER_MATERIALS.VERSION, PRODUCTION_ORDER_MATERIALS.VERSION.plus(1))
-                    .where(PRODUCTION_ORDER_MATERIALS.ID.eq(materialId))
-                    .and(PRODUCTION_ORDER_MATERIALS.VERSION.eq(request.version))
-                    .execute()
-                if (updated == 0) throw ConflictException("Material version conflict")
-                auditService.log(
-                    currentUser.userId,
-                    "PROD_MATERIAL_ALLOCATE",
-                    "PRODUCTION_ORDER",
-                    orderId,
-                    mapOf("materialId" to materialId, "reservationId" to reservation.id, "qty" to qty.toPlainString())
-                )
-            }
-        } catch (e: Throwable) {
-            runCatching {
-                wmsService.releaseReservation(
-                    reservation.id,
-                    ReleaseReservationRequest(reason = "Rollback allocation due to error", version = reservation.version),
-                    currentUser
-                )
-            }
-            throw e
-        }
+            val created = wmsService.createReservation(
+                CreateReservationRequest(
+                    warehouseId = request.warehouseId,
+                    locationId = locationId,
+                    nomenclatureId = mat.nomenclatureId,
+                    quantity = qty.toPlainString(),
+                    reasonType = ReservationReasonType.PRODUCTION_ORDER,
+                    reasonNote = "Production order #$orderId"
+                ),
+                currentUser
+            )
+            val updated = dsl.update(PRODUCTION_ORDER_MATERIALS)
+                .set(PRODUCTION_ORDER_MATERIALS.ALLOCATED_QTY, allocatedBefore + qty)
+                .set(PRODUCTION_ORDER_MATERIALS.WAREHOUSE_ID, request.warehouseId)
+                .set(PRODUCTION_ORDER_MATERIALS.RESERVATION_ID, created.id)
+                .set(PRODUCTION_ORDER_MATERIALS.UPDATED_AT, OffsetDateTime.now())
+                .set(PRODUCTION_ORDER_MATERIALS.VERSION, PRODUCTION_ORDER_MATERIALS.VERSION.plus(1))
+                .where(PRODUCTION_ORDER_MATERIALS.ID.eq(materialId))
+                .and(PRODUCTION_ORDER_MATERIALS.VERSION.eq(request.version))
+                .execute()
+            if (updated == 0) throw ConflictException("Material version conflict")
+            auditService.log(
+                currentUser.userId,
+                "PROD_MATERIAL_ALLOCATE",
+                "PRODUCTION_ORDER",
+                orderId,
+                mapOf("materialId" to materialId, "reservationId" to created.id, "qty" to qty.toPlainString())
+            )
+            created
+        })
         return listMaterials(orderId, currentUser).first { it.id == materialId }
     }
 
@@ -202,23 +226,40 @@ class ProductionExtrasService(
         currentUser: CurrentUser
     ): ProductionOrderMaterialDto {
         currentUser.requirePermission("production", "manage")
-        val order = dsl.selectFrom(PRODUCTION_ORDERS).where(PRODUCTION_ORDERS.ID.eq(orderId)).fetchOne()
-            ?: throw NotFoundException("production_order", orderId)
-        if (order.status in setOf("COMPLETED", "CANCELLED")) {
-            throw ConflictException("Cannot consume material for order in status ${order.status}")
-        }
-        val mat = dsl.selectFrom(PRODUCTION_ORDER_MATERIALS)
-            .where(PRODUCTION_ORDER_MATERIALS.ID.eq(materialId))
-            .and(PRODUCTION_ORDER_MATERIALS.PRODUCTION_ORDER_ID.eq(orderId))
-            .fetchOne() ?: throw NotFoundException("production_order_material", materialId)
-        if ((mat.version ?: 0L) != request.version) throw ConflictException("Material version conflict")
         val qty = request.quantity.trim().replace(" ", "").replace(',', '.').toBigDecimalOrNull()
             ?: throw ValidationException("Invalid quantity")
         if (qty <= BigDecimal.ZERO) throw ValidationException("Quantity must be > 0")
-        if (mat.consumedQty + qty > mat.allocatedQty) {
-            throw ConflictException("Consumed quantity cannot exceed allocated quantity")
-        }
-        dsl.transaction { _ ->
+
+        dsl.transactionResult(TransactionalCallable {
+            val order = dsl.selectFrom(PRODUCTION_ORDERS).where(PRODUCTION_ORDERS.ID.eq(orderId)).fetchOne()
+                ?: throw NotFoundException("production_order", orderId)
+            if (order.status in setOf("COMPLETED", "CANCELLED")) {
+                throw ConflictException("Cannot consume material for order in status ${order.status}")
+            }
+            val mat = dsl.selectFrom(PRODUCTION_ORDER_MATERIALS)
+                .where(PRODUCTION_ORDER_MATERIALS.ID.eq(materialId))
+                .and(PRODUCTION_ORDER_MATERIALS.PRODUCTION_ORDER_ID.eq(orderId))
+                .forUpdate()
+                .fetchOne() ?: throw NotFoundException("production_order_material", materialId)
+            if ((mat.version ?: 0L) != request.version) throw ConflictException("Material version conflict")
+            if (mat.consumedQty + qty > mat.allocatedQty) {
+                throw ConflictException("Consumed quantity cannot exceed allocated quantity")
+            }
+
+            val resId = mat.reservationId
+                ?: throw ConflictException("Material has no active reservation")
+            val res = dsl.selectFrom(RESERVATIONS)
+                .where(RESERVATIONS.ID.eq(resId))
+                .forUpdate()
+                .fetchOne() ?: throw ConflictException("Material reservation is missing")
+            if (res.status != "ACTIVE") {
+                throw ConflictException("Material reservation is not active")
+            }
+            val remainingReservation = res.quantity - res.issuedQuantity
+            if (qty > remainingReservation) {
+                throw ConflictException("Consumption exceeds the active reservation")
+            }
+
             val updated = dsl.update(PRODUCTION_ORDER_MATERIALS)
                 .set(PRODUCTION_ORDER_MATERIALS.CONSUMED_QTY, PRODUCTION_ORDER_MATERIALS.CONSUMED_QTY.plus(qty))
                 .set(PRODUCTION_ORDER_MATERIALS.UPDATED_AT, OffsetDateTime.now())
@@ -229,51 +270,44 @@ class ProductionExtrasService(
             if (updated == 0) throw ConflictException("Material version conflict")
 
             // AUDIT-07: фактический расход списывает складской остаток и закрывает/уменьшает резерв.
-            val resId = mat.reservationId
-            if (resId != null) {
-                val res = dsl.selectFrom(RESERVATIONS).where(RESERVATIONS.ID.eq(resId)).forUpdate().fetchOne()
-                if (res != null && res.status == "ACTIVE") {
-                    val bal = dsl.selectFrom(STOCK_BALANCE)
-                        .where(STOCK_BALANCE.WAREHOUSE_ID.eq(res.warehouseId))
-                        .and(STOCK_BALANCE.LOCATION_ID.eq(res.locationId))
-                        .and(STOCK_BALANCE.NOMENCLATURE_ID.eq(res.nomenclatureId))
-                        .let { q -> if (res.lotId != null) q.and(STOCK_BALANCE.LOT_ID.eq(res.lotId)) else q.and(STOCK_BALANCE.LOT_ID.isNull) }
-                        .let { q -> if (res.serialId != null) q.and(STOCK_BALANCE.SERIAL_ID.eq(res.serialId)) else q.and(STOCK_BALANCE.SERIAL_ID.isNull) }
-                        .forUpdate()
-                        .fetchOne()
-                        ?: throw ConflictException("Reserved stock balance not found")
-                    if (bal.physicalQty < qty || bal.reservedQty < qty) {
-                        throw ConflictException("Insufficient reserved stock balance")
-                    }
-                    dsl.update(STOCK_BALANCE)
-                        .set(STOCK_BALANCE.PHYSICAL_QTY, STOCK_BALANCE.PHYSICAL_QTY.minus(qty))
-                        .set(STOCK_BALANCE.RESERVED_QTY, STOCK_BALANCE.RESERVED_QTY.minus(qty))
-                        .set(STOCK_BALANCE.UPDATED_AT, OffsetDateTime.now())
-                        .set(STOCK_BALANCE.VERSION, STOCK_BALANCE.VERSION.plus(1))
-                        .where(STOCK_BALANCE.ID.eq(bal.id))
-                        .execute()
-                    val remainingRes = (res.quantity - qty).max(BigDecimal.ZERO)
-                    val resUpdate = dsl.update(RESERVATIONS)
-                        .set(RESERVATIONS.STATUS, if (remainingRes.compareTo(BigDecimal.ZERO) == 0) "FULFILLED" else "ACTIVE")
-                        .set(RESERVATIONS.VERSION, (res.version ?: 0L) + 1L)
-                    if (remainingRes.compareTo(BigDecimal.ZERO) > 0) {
-                        resUpdate.set(RESERVATIONS.QUANTITY, remainingRes)
-                    }
-                    resUpdate.where(RESERVATIONS.ID.eq(res.id)).execute()
-                    dsl.insertInto(STOCK_MOVEMENT)
-                        .set(STOCK_MOVEMENT.MOVEMENT_TYPE, "ISSUE")
-                        .set(STOCK_MOVEMENT.NOMENCLATURE_ID, res.nomenclatureId)
-                        .set(STOCK_MOVEMENT.LOT_ID, res.lotId)
-                        .set(STOCK_MOVEMENT.SERIAL_ID, res.serialId)
-                        .set(STOCK_MOVEMENT.FROM_LOCATION_ID, res.locationId)
-                        .set(STOCK_MOVEMENT.QUANTITY, qty)
-                        .set(STOCK_MOVEMENT.DOCUMENT_TYPE, "PRODUCTION_ORDER")
-                        .set(STOCK_MOVEMENT.DOCUMENT_ID, orderId)
-                        .set(STOCK_MOVEMENT.NOTE, "Расход по производственному заказу #$orderId")
-                        .set(STOCK_MOVEMENT.CREATED_BY, currentUser.userId)
-                        .execute()
-                }
+            val bal = dsl.selectFrom(STOCK_BALANCE)
+                .where(STOCK_BALANCE.WAREHOUSE_ID.eq(res.warehouseId))
+                .and(STOCK_BALANCE.LOCATION_ID.eq(res.locationId))
+                .and(STOCK_BALANCE.NOMENCLATURE_ID.eq(res.nomenclatureId))
+                .let { q -> if (res.lotId != null) q.and(STOCK_BALANCE.LOT_ID.eq(res.lotId)) else q.and(STOCK_BALANCE.LOT_ID.isNull) }
+                .let { q -> if (res.serialId != null) q.and(STOCK_BALANCE.SERIAL_ID.eq(res.serialId)) else q.and(STOCK_BALANCE.SERIAL_ID.isNull) }
+                .forUpdate()
+                .fetchOne()
+                ?: throw ConflictException("Reserved stock balance not found")
+            if (bal.physicalQty < qty || bal.reservedQty < qty) {
+                throw ConflictException("Insufficient reserved stock balance")
             }
+            dsl.update(STOCK_BALANCE)
+                .set(STOCK_BALANCE.PHYSICAL_QTY, STOCK_BALANCE.PHYSICAL_QTY.minus(qty))
+                .set(STOCK_BALANCE.RESERVED_QTY, STOCK_BALANCE.RESERVED_QTY.minus(qty))
+                .set(STOCK_BALANCE.UPDATED_AT, OffsetDateTime.now())
+                .set(STOCK_BALANCE.VERSION, STOCK_BALANCE.VERSION.plus(1))
+                .where(STOCK_BALANCE.ID.eq(bal.id))
+                .execute()
+            val newIssued = res.issuedQuantity + qty
+            dsl.update(RESERVATIONS)
+                .set(RESERVATIONS.ISSUED_QUANTITY, newIssued)
+                .set(RESERVATIONS.STATUS, if (newIssued >= res.quantity) "FULFILLED" else "ACTIVE")
+                .set(RESERVATIONS.VERSION, (res.version ?: 0L) + 1L)
+                .where(RESERVATIONS.ID.eq(res.id))
+                .execute()
+            dsl.insertInto(STOCK_MOVEMENT)
+                .set(STOCK_MOVEMENT.MOVEMENT_TYPE, "ISSUE")
+                .set(STOCK_MOVEMENT.NOMENCLATURE_ID, res.nomenclatureId)
+                .set(STOCK_MOVEMENT.LOT_ID, res.lotId)
+                .set(STOCK_MOVEMENT.SERIAL_ID, res.serialId)
+                .set(STOCK_MOVEMENT.FROM_LOCATION_ID, res.locationId)
+                .set(STOCK_MOVEMENT.QUANTITY, qty)
+                .set(STOCK_MOVEMENT.DOCUMENT_TYPE, "PRODUCTION_ORDER")
+                .set(STOCK_MOVEMENT.DOCUMENT_ID, orderId)
+                .set(STOCK_MOVEMENT.NOTE, "Расход по производственному заказу #$orderId")
+                .set(STOCK_MOVEMENT.CREATED_BY, currentUser.userId)
+                .execute()
 
             if (request.instanceId != null) {
                 val lotId = request.lotNumber?.trim()?.takeIf { it.isNotEmpty() }?.let { ln ->
@@ -298,7 +332,7 @@ class ProductionExtrasService(
                 orderId,
                 mapOf("materialId" to materialId, "qty" to qty.toPlainString(), "instanceId" to request.instanceId)
             )
-        }
+        })
         return listMaterials(orderId, currentUser).first { it.id == materialId }
     }
 
