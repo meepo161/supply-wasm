@@ -562,6 +562,26 @@ private fun workspacePage(
 )
 
 class ConversationWorkspaceRequestGenerationTest {
+    @Test
+    fun `incoming task in another conversation refreshes inbox without losing the open chat`() = runViewModelImmediate {
+        val repository = FakeConversationRepository()
+        repository.onWorkspace = { _, _, _, _ -> org.example.project.data.ApiResult.Success(workspacePage(1)) }
+        val viewModel = testViewModel(repository)
+        viewModel.selectConversation(viewModel.uiState.value.conversations.first())
+        val page = workspacePage(2)
+        repository.onWorkspace = { _, _, _, _ ->
+            org.example.project.data.ApiResult.Success(page.copy(items = listOf(
+                page.items.single().copy(lastMessagePreview = "erp://tasks/42", unreadCount = 1)
+            )))
+        }
+        viewModel.refreshInbox()
+        assertEquals(1L, viewModel.uiState.value.selectedConversation?.id)
+        assertEquals(2L, viewModel.uiState.value.items.first().id)
+        assertEquals(1, viewModel.uiState.value.items.first().unreadCount)
+        assertTrue(!viewModel.uiState.value.isLoading)
+        viewModel.close()
+    }
+
 
     @Test
     fun `query change invalidates cursor and blocks load more during debounce`() = runViewModelImmediate {

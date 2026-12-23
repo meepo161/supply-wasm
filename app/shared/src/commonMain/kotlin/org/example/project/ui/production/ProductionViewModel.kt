@@ -156,7 +156,10 @@ class ProductionViewModel(
     }
 
     /** Refreshes sync-owned lists and the open order without toggling loading UI. */
+    private var syncVersion = 0L
+
     fun refreshFromSync() {
+        val version = ++syncVersion
         viewModelScope.launch {
             val initial = _uiState.value
             val selectedId = initial.selectedOrder?.id
@@ -171,6 +174,7 @@ class ProductionViewModel(
             val nonconformities = selectedId?.let {
                 productionRepository.listNonconformities(objectType = "PRODUCTION", objectId = it)
             }
+            if (version != syncVersion) return@launch
             val current = _uiState.value
             // A user may have opened another order while requests were in flight.
             // Never apply the old detail to the new selection.
@@ -181,15 +185,15 @@ class ProductionViewModel(
                 return@launch
             }
             _uiState.value = current.copy(
-                orders = (orders as? ApiResult.Success<List<ProductionOrderDto>>)?.data ?: current.orders,
-                selectedOrder = (order as? ApiResult.Success<ProductionOrderDto>)?.data ?: current.selectedOrder,
-                instances = (instances as? ApiResult.Success<List<org.example.project.dto.ProductInstanceDto>>)?.data
+                orders = (orders as? ApiResult.Success)?.data ?: current.orders,
+                selectedOrder = (order as? ApiResult.Success)?.data ?: current.selectedOrder,
+                instances = (instances as? ApiResult.Success)?.data
                     ?: current.instances,
-                materials = (materials as? ApiResult.Success<List<org.example.project.dto.ProductionOrderMaterialDto>>)?.data
+                materials = (materials as? ApiResult.Success)?.data
                     ?: current.materials,
-                engineeringChanges = (changes as? ApiResult.Success<List<org.example.project.dto.EngineeringChangeImpactDto>>)?.data
+                engineeringChanges = (changes as? ApiResult.Success)?.data
                     ?: current.engineeringChanges,
-                nonconformities = (nonconformities as? ApiResult.Success<List<org.example.project.dto.NonconformityDto>>)?.data
+                nonconformities = (nonconformities as? ApiResult.Success)?.data
                     ?: current.nonconformities
             )
         }

@@ -6,8 +6,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import org.example.project.dto.ErpEventDomain
 import org.example.project.dto.ErpEventDto
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 
 class ErpEventBus {
 
@@ -20,42 +18,32 @@ class ErpEventBus {
     val userEvents: SharedFlow<UserEvent> = _userEvents.asSharedFlow()
 
     private val bootUuid = UUID.randomUUID().toString()
-    private val counter = AtomicLong(0)
-    private val versions = ConcurrentHashMap<ErpEventDomain, String>().apply {
-        ErpEventDomain.values().forEach { put(it, "$bootUuid:0") }
-    }
-    private val userVersions = ConcurrentHashMap<Long, ConcurrentHashMap<ErpEventDomain, String>>()
+    private var counter = 0L
+    private val versions = mutableMapOf<ErpEventDomain, String>()
+    private val userVersions = mutableMapOf<Long, MutableMap<ErpEventDomain, String>>()
+    private val personal = setOf(ErpEventDomain.CHAT, ErpEventDomain.NOTIFICATION)
 
+    // Advance the cursor before trying to enqueue. Even a dropped signal is visible to HTTP clients.
+    @Synchronized
     fun publish(domain: ErpEventDomain, action: String, entityId: Long? = null) {
-        val event = event(domain, action, entityId)
-        _events.tryEmit(event)
-    }
-
-    fun publishForUser(userId: Long, domain: ErpEventDomain, action: String, entityId: Long? = null) {
-        val event = event(domain, action, entityId)
-        userVersions.computeIfAbsent(userId) {
-            ConcurrentHashMap<ErpEventDomain, String>().apply {
-                ErpEventDomain.values().forEach { put(it, "$bootUuid:0") }
-            }
-        }[domain] = event.version ?: (versions[domain] ?: "$bootUuid:0")
-        _userEvents.tryEmit(UserEvent(userId, event))
-    }
-
-    fun latestVersions(userId: Long? = null): Map<String, String> {
-        val scoped = userId?.let { userVersions[it] }
-        return ErpEventDomain.values().associate {
-            // CHAT and NOTIFICATION are intentionally scoped; ERP domains are
-            // shared and safe to expose as opaque cursors.
-            val value = if (it.name == "CHAT" || it.name == "NOTIFICATION") {
-                scoped?.get(it) ?: "$bootUuid:0"
-            } else versions[it] ?: "$bootUuid:0"
-            it.name to value
-        }
-    }
-
-    private fun event(domain: ErpEventDomain, action: String, entityId: Long?): ErpEventDto {
-        val version = "$bootUuid:${counter.incrementAndGet()}"
+        require(domain !in personal)
+        val version = "$bootUuid:${++counter}"
         versions[domain] = version
-        return ErpEventDto(domain = domain, action = action, entityId = entityId, version = version)
+        _events.tryEmit(ErpEventDto(domain, action, entityId, version))
     }
+
+    @Synchronized
+    fun publishForUser(userId: Long, domain: ErpEventDomain, action: String) {
+        require(domain in personal)
+        val version = "$bootUuid:${++counter}"
+        userVersions.getOrPut(userId) { mutableMapOf() }[domain] = version
+        _userEvents.tryEmit(UserEvent(userId, ErpEventDto(domain, action, version = version)))
+    }
+
+    @Synchronized
+    fun latestVersions(userId: Long): Map<String, String> =
+        ErpEventDomain.entries.associate { domain ->
+            val source = if (domain in personal) userVersions[userId] else versions
+            domain.name to (source?.get(domain) ?: "$bootUuid:0")
+        }
 }

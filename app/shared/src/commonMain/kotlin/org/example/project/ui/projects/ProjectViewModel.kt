@@ -110,8 +110,8 @@ class ProjectViewModel(
                 val planSummary = projectId?.let { id -> async { projectRepository.planSummary(id) } }
                 val projectTasks = projectId?.let { async { taskRepository.list() } }
                 val tabs = loadedTabs.mapNotNull { tab ->
-                    if (tab == ProjectTab.DISCUSSION) null
-                    else async { SyncTabResult(tab, refreshTab(tab, projectId!!, taskStatus, riskStatus)) }
+                    if (projectId == null || tab == ProjectTab.DISCUSSION) null
+                    else async { SyncTabResult(tab, refreshTab(tab, projectId, taskStatus, riskStatus)) }
                 }
 
                 val listResult = list.await()

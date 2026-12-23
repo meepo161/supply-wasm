@@ -278,6 +278,13 @@ class NotificationViewModel(
         syncJob = coroutineScope.launch {
             try {
                 catchUpNotifications()
+                val page = notificationRepository.listNotifications(limit = 200)
+                if (page is ApiResult.Success) {
+                    val read = page.data.notifications.filter { it.isRead }.map { it.id }.toSet()
+                    _uiState.value = _uiState.value.copy(notifications = _uiState.value.notifications.map {
+                        if (it.id in read && !it.isRead) it.copy(isRead = true) else it
+                    })
+                }
             } catch (_: NotificationStreamEndedException) {
                 // Authentication state is handled by the primary notification subscription.
             }

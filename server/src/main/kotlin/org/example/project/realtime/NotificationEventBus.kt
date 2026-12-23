@@ -16,13 +16,10 @@ class NotificationEventBus(private val erpEventBus: ErpEventBus? = null) {
         events.tryEmit(event)
         // ERP invalidation carries only the recipient and opaque version; the
         // notification body remains on the notification stream.
-        erpEventBus?.publishForUser(event.recipientId, notificationDomain(), "INVALIDATED", event.notification.id)
+        erpEventBus?.publishForUser(event.recipientId, org.example.project.dto.ErpEventDomain.NOTIFICATION, "INVALIDATED")
     }
 
     fun publishAll(created: List<Event>) {
         created.forEach { publish(it) }
     }
-
-    private fun notificationDomain(): org.example.project.dto.ErpEventDomain =
-        org.example.project.dto.ErpEventDomain.values().first { it.name == "NOTIFICATION" }
 }

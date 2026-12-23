@@ -1,5 +1,6 @@
 package org.example.project.realtime
 
+import org.example.project.plugins.CurrentUserKey
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -49,6 +50,12 @@ val ErpMutationEventPlugin = createApplicationPlugin("ErpMutationEventPlugin", :
         if (call.attributes.getOrNull(ErpIdempotentReplayKey) == true) return@on
 
         val path = call.request.path()
+        if (path.startsWith("/api/notifications/")) {
+            call.attributes.getOrNull(CurrentUserKey)?.let {
+                eventBus.publishForUser(it.userId, ErpEventDomain.NOTIFICATION, "READ")
+            }
+            return@on
+        }
         val domain = resolveErpEventDomain(path) ?: return@on
         val entityId = extractEntityId(path)
         eventBus.publish(domain = domain, action = method.value, entityId = entityId)
@@ -56,11 +63,15 @@ val ErpMutationEventPlugin = createApplicationPlugin("ErpMutationEventPlugin", :
 }
 
 private fun resolveErpEventDomain(path: String): ErpEventDomain? = when {
+    path.startsWith("/api/tasks/") && path.contains("/chat/") -> null
     path.startsWith("/api/tasks") -> ErpEventDomain.TASK
-    path.startsWith("/api/projects") || path.startsWith("/api/project-schedules") -> ErpEventDomain.PROJECT
+    path.startsWith("/api/projects") || path.startsWith("/api/project-") -> ErpEventDomain.PROJECT
     path.startsWith("/api/wms") || path.startsWith("/api/nomenclature") -> ErpEventDomain.WMS
     path.startsWith("/api/demands") -> ErpEventDomain.DEMAND
     path.startsWith("/api/suppliers") ||
+        path.startsWith("/api/crm") ||
+        path.startsWith("/api/procurement") ||
+        path.startsWith("/api/supplier-categories") ||
         path.startsWith("/api/supplier-offers") ||
         path.startsWith("/api/supplier-claims") ||
         path.startsWith("/api/supplier-invoices") ||
@@ -69,9 +80,9 @@ private fun resolveErpEventDomain(path: String): ErpEventDomain? = when {
         path.startsWith("/api/counterparties") -> ErpEventDomain.SUPPLIER
     path.startsWith("/api/production") -> ErpEventDomain.PRODUCTION
     path.startsWith("/api/bom") -> ErpEventDomain.BOM
-    path.startsWith("/api/documents") -> ErpEventDomain.DOCUMENT
+    path.startsWith("/api/documents") || path.startsWith("/api/document-templates") -> ErpEventDomain.DOCUMENT
     path.startsWith("/api/approvals") -> ErpEventDomain.APPROVAL
-    path.startsWith("/api/users") ||
+    path.startsWith("/api/admin") || path.startsWith("/api/users") ||
         path.startsWith("/api/departments") ||
         path.startsWith("/api/roles") ||
         path.startsWith("/api/permissions") ||

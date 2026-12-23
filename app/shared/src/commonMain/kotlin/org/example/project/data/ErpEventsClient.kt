@@ -75,10 +75,8 @@ class ErpEventsClient(private val client: HttpClient) {
         }
     }.shareIn(client, SharingStarted.WhileSubscribed(), replay = 0)
 
-    fun observeEvents(): Flow<ErpEventDto> = events
-
     fun observeChanges(): Flow<Set<ErpEventDomain>> = channelFlow {
-        val pending = Channel<ErpEventDomain>(Channel.UNLIMITED)
+        val pending = Channel<ErpEventDomain>(Channel.BUFFERED)
         launch { events.collect { pending.send(it.domain) } }
         while (true) {
             val batch = mutableSetOf(pending.receive())

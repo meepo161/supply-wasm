@@ -50,6 +50,47 @@ class ConversationWebSocketTest {
     }
 
     @Test
+    fun `forwarded task reaches recipient without opening chat and versions recover missed events`() = testApp { ctx ->
+        val admin = newClient()
+        ensureAdmin(admin)
+        val author = createUserWithRole(admin, "syncauthor", "password", "Sync Author", emptyList())
+        val recipient = createUserWithRole(admin, "syncrecipient", "password", "Sync Recipient", emptyList())
+        val conversationId = createDirectConversation(author.id, recipient.id, "syncauthor")
+        val sender = CurrentUser(author.id, "syncauthor", "Sync Author", emptySet())
+        val recipientClient = loginClient("syncrecipient", "password")
+        suspend fun versions(client: HttpClient): JsonObject {
+            val response = client.get("/api/erp-events/versions")
+            assertEquals(HttpStatusCode.OK, response.status)
+            return json.parseToJsonElement(response.bodyAsText()).jsonObject.getValue("data").jsonObject
+        }
+
+        assertEquals(HttpStatusCode.Unauthorized, newClient().get("/api/erp-events/versions").status)
+        val before = versions(recipientClient)
+        val unrelated = versions(admin)
+        recipientClient.webSocket("/api/erp-events/ws") {
+            assertEquals("SYNC", receiveEnvelope().getValue("action").jsonPrimitive.content)
+            ctx.sendMessage(conversationId, SendChatMessageRequest("Task #42\nerp://tasks/42", "sync-forward-1"), sender)
+            val domains = mutableSetOf<String>()
+            withTimeout(10_000) {
+                while (!domains.containsAll(listOf("NOTIFICATION", "CHAT"))) {
+                    val event = receiveEnvelope()
+                    val domain = event.getValue("domain").jsonPrimitive.content
+                    if (domain == "CHAT" || domain == "NOTIFICATION") {
+                        assertEquals(versions(recipientClient)[domain], event["version"])
+                        domains.add(domain)
+                    }
+                }
+            }
+        }
+        val after = versions(recipientClient)
+        assertTrue(before["CHAT"] != after["CHAT"])
+        ctx.sendMessage(conversationId, SendChatMessageRequest("Offline message", "sync-forward-2"), sender)
+        assertTrue(versions(recipientClient)["CHAT"] != after["CHAT"])
+        assertEquals(unrelated["CHAT"], versions(admin)["CHAT"])
+        assertEquals(unrelated["NOTIFICATION"], versions(admin)["NOTIFICATION"])
+    }
+
+    @Test
     fun `participant receives new conversation message over websocket`() = testApp { ctx ->
         val admin = newClient()
         ensureAdmin(admin)

@@ -97,14 +97,14 @@ fun NomenclatureCardScreen(
     // ViewModel создаётся вне ViewModelStore: корутины отменяются при уходе с карточки.
     DisposableEffect(viewModel) { onDispose { viewModel.dispose() } }
     LaunchedEffect(erpEventsClient, nomenclatureId) {
-        erpEventsClient.observeEvents().collect { event ->
-            if (event.domain in setOf(
+        erpEventsClient.observeChanges().collect { changes ->
+            if (setOf(
                     org.example.project.dto.ErpEventDomain.WMS,
                     org.example.project.dto.ErpEventDomain.SUPPLIER,
                     org.example.project.dto.ErpEventDomain.PRODUCTION,
                     org.example.project.dto.ErpEventDomain.BOM,
                     org.example.project.dto.ErpEventDomain.DOCUMENT
-                )
+                ).any { it in changes }
             ) {
                 viewModel.reload()
             }

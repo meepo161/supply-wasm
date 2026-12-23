@@ -190,7 +190,7 @@ class PurchaseOrderViewModel(
                 is ApiResult.Success -> result.data
                 is ApiResult.Error -> emptyList()
             }
-            update { it.copy(history = history, deliveries = deliveries) }
+            if (_uiState.value.selectedOrder?.id == id) update { it.copy(history = history, deliveries = deliveries) }
         }
     }
 

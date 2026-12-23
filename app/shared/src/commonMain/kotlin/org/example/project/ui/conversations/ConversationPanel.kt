@@ -310,7 +310,15 @@ fun ConversationPanel(
                 if (index >= 0) listState.animateScrollToItem(index)
                 viewModel?.clearScrollToMessage()
             }
-            LaunchedEffect(listState, conversationKey, messages.messages) {
+            val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+            androidx.compose.runtime.DisposableEffect(viewModel, conversationKey, focused) {
+                onDispose { viewModel?.updateVisibleRange(null, viewingLatest = false) }
+            }
+            LaunchedEffect(listState, conversationKey, messages.messages, focused) {
+                if (!focused) {
+                    viewModel?.updateVisibleRange(null, viewingLatest = false)
+                    return@LaunchedEffect
+                }
                 snapshotFlow {
                     Triple(
                         listState.firstVisibleItemIndex,

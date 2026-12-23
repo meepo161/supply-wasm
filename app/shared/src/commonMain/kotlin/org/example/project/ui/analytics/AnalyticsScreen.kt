@@ -96,7 +96,7 @@ fun AnalyticsScreen(modifier: Modifier = Modifier) {
     var approvalQueue by remember { mutableStateOf<List<ApprovalRouteDto>>(emptyList()) }
 
     fun reload() {
-        loading = true
+        loading = summary == null
         error = null
         scope.launch {
             when (val res = analyticsRepository.getSummary()) {

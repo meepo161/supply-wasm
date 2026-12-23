@@ -69,14 +69,14 @@ fun ApprovalsSection(
         viewModel.load(targetType, targetId)
     }
     LaunchedEffect(erpEventsClient, targetType, targetId) {
-        erpEventsClient.observeEvents().collect { event ->
-            if (event.domain in setOf(
+        erpEventsClient.observeChanges().collect { changes ->
+            if (setOf(
                     org.example.project.dto.ErpEventDomain.APPROVAL,
                     org.example.project.dto.ErpEventDomain.DOCUMENT,
                     org.example.project.dto.ErpEventDomain.SUPPLIER,
                     org.example.project.dto.ErpEventDomain.DEMAND,
                     org.example.project.dto.ErpEventDomain.PROJECT
-                )
+                ).any { it in changes }
             ) {
                 viewModel.reload()
             }

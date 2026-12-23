@@ -150,13 +150,13 @@ class ConversationViewModel(
         loadAll()
     }
 
-    private fun loadWorkspace(append: Boolean) {
+    private fun loadWorkspace(append: Boolean, silent: Boolean = false) {
         if (released) return
         val state = _uiState.value
         val requestVersion = if (append) listRequestVersion else ++listRequestVersion
         val cursor = if (append) state.nextCursor ?: return else null
         if (append && (state.isLoading || state.isLoadingMore || !state.hasMore)) return
-        _uiState.value = if (append) {
+        if (!silent) _uiState.value = if (append) {
             state.copy(isLoadingMore = true, error = null)
         } else {
             state.copy(
@@ -174,7 +174,7 @@ class ConversationViewModel(
                     kind = state.kindFilter,
                     filter = state.listFilter,
                     cursor = cursor,
-                    limit = WORKSPACE_PAGE_SIZE
+                    limit = if (silent) maxOf(WORKSPACE_PAGE_SIZE, state.items.size).coerceAtMost(100) else WORKSPACE_PAGE_SIZE
                 )
             ) {
                 is ApiResult.Success -> {
@@ -198,7 +198,9 @@ class ConversationViewModel(
                 is ApiResult.Error -> {
                     if (released || requestVersion != listRequestVersion) return@launch
                     if (append && _uiState.value.nextCursor != cursor) return@launch
-                    _uiState.value = if (append) {
+                    _uiState.value = if (silent && state.items.isNotEmpty()) {
+                        _uiState.value.copy(isLoading = false, isLoadingMore = false)
+                    } else if (append) {
                         _uiState.value.copy(isLoadingMore = false, error = result.error)
                     } else {
                         _uiState.value.copy(
@@ -228,36 +230,10 @@ class ConversationViewModel(
         val generation = ++inboxRefreshVersion
         val selected = _uiState.value.selectedConversation
         val navigation = navigationGate.snapshot()
-        val requestVersion = ++listRequestVersion
+        loadWorkspace(append = false, silent = true)
         inboxRefreshJob?.cancel()
         inboxRefreshJob = coroutineScope.launch {
             try {
-                launch {
-                    when (
-                        val result = conversationRepository.listWorkspace(
-                            query = _uiState.value.query.takeIf { it.isNotBlank() },
-                            kind = _uiState.value.kindFilter,
-                            filter = _uiState.value.listFilter,
-                            cursor = null,
-                            limit = WORKSPACE_PAGE_SIZE
-                        )
-                    ) {
-                        is ApiResult.Success -> {
-                            if (released || generation != inboxRefreshVersion ||
-                                requestVersion != listRequestVersion
-                            ) return@launch
-                            val items = result.data.items
-                            _uiState.value = _uiState.value.copy(
-                                items = items,
-                                conversations = items.map { it.toConversationDto() },
-                                nextCursor = result.data.nextCursor,
-                                hasMore = result.data.hasMore
-                            ).withMergedEntries(currentUser)
-                        }
-                        is ApiResult.Error -> Unit
-                    }
-                }
-
                 if (selected != null) {
                     catchUp(
                         selected.id,
@@ -1479,7 +1455,8 @@ class ConversationViewModel(
         navigation: Long? = null,
         inboxGeneration: Long? = null
     ) {
-        var after = _uiState.value.messages.messages.lastOrNull()?.id
+        val history = _uiState.value.messages.messages
+        var after = if (inboxGeneration == null) history.lastOrNull()?.id else history.getOrNull(history.size - 51)?.id
         var iterations = 0
         while (iterations < MAX_MESSAGE_PAGES) {
             if (navigation != null && !navigationGate.isCurrent(navigation)) return
@@ -1488,7 +1465,12 @@ class ConversationViewModel(
                 is ApiResult.Success -> {
                     if (navigation != null && !navigationGate.isCurrent(navigation)) return
                     if (inboxGeneration != null && inboxGeneration != inboxRefreshVersion) return
-                    result.data.messages.forEach { appendMessages(conversationId, kind, listOf(it)) }
+                    result.data.messages.forEach { message ->
+                        val existing = realtimeMerger.messages.firstOrNull { it.id == message.id }
+                        if (existing == null || message.version > existing.version) {
+                            appendMessages(conversationId, kind, listOf(message))
+                        }
+                    }
                     if (!result.data.hasMore || result.data.messages.isEmpty()) break
                     after = result.data.messages.last().id
                 }

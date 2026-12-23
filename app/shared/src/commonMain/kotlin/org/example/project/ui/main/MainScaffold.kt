@@ -361,6 +361,7 @@ fun MainScaffold(
         erpEventsClient.observeChanges().collect { changes ->
             fun changed(vararg domains: ErpEventDomain) = domains.any { it in changes }
             if (ErpEventDomain.CHAT in changes) {
+                if (taskViewModel.uiState.value.selectedTask != null) taskViewModel.refreshChat(manual = false)
                 conversationViewModel.refreshInbox()
                 if (projectChat.uiState.value.selectedConversation != null) projectChat.refreshInbox()
             }

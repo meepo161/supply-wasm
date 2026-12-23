@@ -54,13 +54,14 @@ fun Route.erpEventWebSocketRoutes(
         }
     }
 
-    route("/api/erp-events") {
-        install(org.example.project.plugins.RequireAuthPlugin) {}
-
-        get("/versions") {
+    route("/api/erp-events/versions") {
+        install(RequireAuthPlugin) {}
+        get {
             call.respond(HttpStatusCode.OK, ApiResponse.success(erpEventBus.latestVersions(call.currentUser().userId)))
         }
+    }
 
+    route("/api/erp-events") {
         install(ErpWsHandshakeGuard) {
             isAllowed = { call ->
                 isErpHandshakeAllowed(call, sessionService, cookieName, allowedOrigins)
@@ -79,31 +80,30 @@ fun Route.erpEventWebSocketRoutes(
 
             PresenceRegistry.connect(user.userId, erpEventBus)
             val sendLock = Mutex()
+            suspend fun sendEvent(event: ErpEventDto) {
+                if (sessionService.validateSession(token) == null) {
+                    close(refused)
+                    throw CancellationException("erp events session revoked")
+                }
+                sendLock.withLock {
+                    outgoing.send(Frame.Text(json.encodeToString(event)))
+                }
+            }
+
             val subscribed = CompletableDeferred<Unit>()
             val liveJob = launch {
-                erpEventBus.events
-                    .onSubscription { subscribed.complete(Unit) }
-                    .collect { event ->
-                        if (sessionService.validateSession(token) == null) {
-                            close(refused)
-                            throw CancellationException("erp events session revoked")
-                        }
-                        sendLock.withLock {
-                            outgoing.send(Frame.Text(json.encodeToString(event)))
-                        }
-                    }
+                erpEventBus.events.onSubscription { subscribed.complete(Unit) }.collect { sendEvent(it) }
             }
+            val userSubscribed = CompletableDeferred<Unit>()
             val userLiveJob = launch {
-                erpEventBus.userEvents.collect { userEvent ->
-                    if (userEvent.userId != user.userId) return@collect
-                    sendLock.withLock {
-                        outgoing.send(Frame.Text(json.encodeToString(userEvent.event)))
-                    }
+                erpEventBus.userEvents.onSubscription { userSubscribed.complete(Unit) }.collect { userEvent ->
+                    if (userEvent.userId == user.userId) sendEvent(userEvent.event)
                 }
             }
 
             try {
                 subscribed.await()
+                userSubscribed.await()
                 // Our own ONLINE event preceded the subscription. Refresh on every handshake.
                 sendLock.withLock {
                     outgoing.send(Frame.Text(json.encodeToString(ErpEventDto(ErpEventDomain.PRESENCE, "SYNC"))))

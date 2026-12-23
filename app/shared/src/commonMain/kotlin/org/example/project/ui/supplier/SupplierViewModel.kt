@@ -108,6 +108,18 @@ class SupplierViewModel(
     fun refreshFromSync() {
         val snapshot = _uiState.value
         val selectedId = snapshot.selectedCard?.supplier?.id
+        loadDemands()
+        viewModelScope.launch {
+            val offers = supplierRepository.listOffers()
+            if (offers is ApiResult.Success) update { it.copy(offers = offers.data) }
+            val claims = supplierRepository.listClaims()
+            if (claims is ApiResult.Success) update { it.copy(claims = claims.data) }
+            val id = snapshot.comparisonDemandId ?: return@launch
+            val comparison = supplierRepository.compareOffers(id)
+            if (comparison is ApiResult.Success && _uiState.value.comparisonDemandId == id) {
+                update { it.copy(comparison = comparison.data) }
+            }
+        }
         viewModelScope.launch {
             when (val result = supplierRepository.listSuppliers(
                 search = snapshot.search.takeIf { it.isNotBlank() },

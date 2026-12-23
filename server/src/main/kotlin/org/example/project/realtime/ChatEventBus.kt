@@ -7,7 +7,10 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.withTimeout
 import org.example.project.dto.ChatMessageDto
 
-class ChatEventBus {
+class ChatEventBus(
+    private val erp: ErpEventBus? = null,
+    private val tasks: org.example.project.repository.TaskRepository? = null
+) {
 
     data class Event(
         val eventId: Long?,
@@ -45,6 +48,11 @@ class ChatEventBus {
     }
 
     suspend fun publishEvent(event: Event) {
+        if (erp != null && tasks != null && event.type !in setOf("READ", "TYPING")) {
+            tasks.listParticipants(event.taskId).map { it.userId }.distinct().forEach { userId ->
+                erp.publishForUser(userId, org.example.project.dto.ErpEventDomain.CHAT, "INVALIDATED")
+            }
+        }
         try {
             withTimeout(EVENT_EMIT_TIMEOUT_MS) { eventsFlow.emit(event) }
         } catch (_: TimeoutCancellationException) {

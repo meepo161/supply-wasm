@@ -19,6 +19,45 @@ import org.junit.Test
 import kotlin.test.assertEquals
 
 class ErpMutationEventPluginTest {
+    @Test
+    fun `versions advance without subscribers and remain scoped across domain changes`() {
+        val bus = ErpEventBus()
+        val baseline = bus.latestVersions(7)
+        assertEquals(ErpEventDomain.entries.map { it.name }.toSet(), baseline.keys)
+        bus.publishForUser(7, ErpEventDomain.CHAT, "INVALIDATED")
+        val chat = bus.latestVersions(7)
+        kotlin.test.assertNotEquals(baseline["CHAT"], chat["CHAT"])
+        assertEquals(baseline, bus.latestVersions(8))
+        bus.publish(ErpEventDomain.PROJECT, "PATCH", 42)
+        val project = bus.latestVersions(7)
+        kotlin.test.assertNotEquals(chat["PROJECT"], project["PROJECT"])
+        assertEquals(project["PROJECT"], bus.latestVersions(8)["PROJECT"])
+        assertEquals(chat["CHAT"], project["CHAT"])
+        kotlin.test.assertFailsWith<IllegalArgumentException> { bus.publish(ErpEventDomain.CHAT, "INVALIDATED") }
+    }
+
+    @Test
+    fun `project child routes and procurement publish invalidations`() = testApplication {
+        val bus = ErpEventBus()
+        application {
+            install(ErpMutationEventPlugin) { this.bus = bus }
+            routing {
+                post("/api/{domain}/{id}") {
+                    call.respondCommand(HttpStatusCode.OK, "{}", replayed = false)
+                }
+            }
+        }
+        for ((path, domain) in listOf(
+            "project-stages" to "PROJECT", "project-risks" to "PROJECT",
+            "project-milestones" to "PROJECT", "procurement" to "SUPPLIER", "crm" to "SUPPLIER",
+            "document-templates" to "DOCUMENT", "admin" to "ADMIN"
+        )) {
+            val before = bus.latestVersions(7)[domain]
+            assertEquals(HttpStatusCode.OK, client.post("/api/$path/42").status)
+            kotlin.test.assertNotEquals(before, bus.latestVersions(7)[domain], path)
+        }
+    }
+
 
     @Test
     fun `replayed idempotent command does not publish duplicate realtime event`() = testApplication {

@@ -107,7 +107,11 @@ class WmsViewModel(
      * dialog, so this deliberately never clears dialogs or forms and only
      * replaces data after each request has completed successfully.
      */
+    private var syncVersion = 0L
+
     fun refreshFromSync() {
+        val version = ++syncVersion
+        refreshLogistics(version)
         viewModelScope.launch {
             val stateAtStart = _uiState.value
             val warehouses = repository.listWarehouses()
@@ -132,25 +136,102 @@ class WmsViewModel(
                 stateAtStart.currentReceipt?.let { repository.getReceipt(it.id) }
             }
 
+            if (version != syncVersion) return@launch
             val current = _uiState.value
             _uiState.value = current.copy(
-                warehouses = (warehouses as? ApiResult.Success<List<org.example.project.dto.WarehouseDto>>)?.data ?: current.warehouses,
-                nomenclature = (nomenclature as? ApiResult.Success<List<NomenclatureDto>>)?.data ?: current.nomenclature,
-                stock = (stock as? ApiResult.Success<List<StockBalanceDto>>)?.data ?: current.stock,
-                reservations = (reservations as? ApiResult.Success<List<ReservationDto>>)?.data ?: current.reservations,
-                receipts = (receipts as? ApiResult.Success<List<ReceiptDto>>)?.data ?: current.receipts,
-                expectedReceipts = (expectedReceipts as? ApiResult.Success<List<ExpectedReceiptLineDto>>)?.data ?: current.expectedReceipts,
+                warehouses = (warehouses as? ApiResult.Success)?.data ?: current.warehouses,
+                nomenclature = (nomenclature as? ApiResult.Success)?.data ?: current.nomenclature,
+                stock = if (current.stockFilters != stateAtStart.stockFilters) current.stock else (stock as? ApiResult.Success)?.data ?: current.stock,
+                reservations = if (current.reservationFilters != stateAtStart.reservationFilters) current.reservations else (reservations as? ApiResult.Success)?.data ?: current.reservations,
+                receipts = if (current.receiptFilters != stateAtStart.receiptFilters) current.receipts else (receipts as? ApiResult.Success)?.data ?: current.receipts,
+                expectedReceipts = (expectedReceipts as? ApiResult.Success)?.data ?: current.expectedReceipts,
                 expectedReceiptsLoaded = if (expectedReceipts is ApiResult.Success) true else current.expectedReceiptsLoaded,
-                movements = (movements as? ApiResult.Success<List<org.example.project.dto.StockMovementDto>>)?.data ?: current.movements,
-                lowStock = (lowStock as? ApiResult.Success<List<org.example.project.dto.LowStockItemDto>>)?.data ?: current.lowStock,
-                currentReceipt = (activeReceipt as? ApiResult.Success<ReceiptDto>)?.data ?: current.currentReceipt,
+                movements = (movements as? ApiResult.Success)?.data ?: current.movements,
+                lowStock = (lowStock as? ApiResult.Success)?.data ?: current.lowStock,
+                currentReceipt = if (current.currentReceipt?.id == stateAtStart.currentReceipt?.id && !documentCommandInFlight)
+                    (activeReceipt as? ApiResult.Success)?.data ?: current.currentReceipt else current.currentReceipt,
                 selectedNomenclature = current.selectedNomenclature?.let { selected ->
-                    (nomenclature as? ApiResult.Success<List<NomenclatureDto>>)?.data?.firstOrNull { it.id == selected.id } ?: selected
+                    (nomenclature as? ApiResult.Success)?.data?.firstOrNull { it.id == selected.id } ?: selected
                 },
                 currentReservation = current.currentReservation?.let { selected ->
-                    (reservations as? ApiResult.Success<List<ReservationDto>>)?.data?.firstOrNull { it.id == selected.id } ?: selected
+                    (reservations as? ApiResult.Success)?.data?.firstOrNull { it.id == selected.id } ?: selected
                 }
             )
+        }
+    }
+
+    private fun refreshLogistics(version: Long) {
+        val state = _uiState.value
+        viewModelScope.launch {
+            when (state.selectedTab) {
+                WmsTab.LOCATIONS -> {
+                    val id = state.locationFilterWarehouseId ?: return@launch
+                    val locations = repository.listLocations(id)
+                    val current = _uiState.value
+                    if (version == syncVersion && current.locationFilterWarehouseId == id && locations is ApiResult.Success) {
+                        _uiState.value = current.copy(
+                            locations = locations.data,
+                            locationsByWarehouse = current.locationsByWarehouse + (id to locations.data)
+                        )
+                    }
+                }
+                WmsTab.TRANSFERS -> {
+                    val rows = repository.listTransfers(null, null, state.transferStatusFilter)
+                    val detail = state.selectedTransfer?.let { repository.getTransfer(it.id) }
+                    val current = _uiState.value
+                    if (version != syncVersion || current.transferStatusFilter != state.transferStatusFilter) return@launch
+                    _uiState.value = current.copy(
+                        transfers = (rows as? ApiResult.Success)?.data ?: current.transfers,
+                        selectedTransfer = if (detail is ApiResult.Success && current.selectedTransfer?.id == detail.data.id &&
+                            !documentCommandInFlight) detail.data else current.selectedTransfer
+                    )
+                }
+                WmsTab.ISSUES -> {
+                    val rows = repository.listIssues(null, state.issueStatusFilter)
+                    val detail = state.selectedIssue?.let { repository.getIssue(it.id) }
+                    val current = _uiState.value
+                    if (version != syncVersion || current.issueStatusFilter != state.issueStatusFilter) return@launch
+                    _uiState.value = current.copy(
+                        issues = (rows as? ApiResult.Success)?.data ?: current.issues,
+                        selectedIssue = if (detail is ApiResult.Success && current.selectedIssue?.id == detail.data.id &&
+                            !documentCommandInFlight) detail.data else current.selectedIssue
+                    )
+                }
+                WmsTab.RETURNS -> {
+                    val rows = repository.listReturns(null, state.returnStatusFilter)
+                    val detail = state.selectedReturn?.let { repository.getReturn(it.id) }
+                    val current = _uiState.value
+                    if (version != syncVersion || current.returnStatusFilter != state.returnStatusFilter) return@launch
+                    _uiState.value = current.copy(
+                        returns = (rows as? ApiResult.Success)?.data ?: current.returns,
+                        selectedReturn = if (detail is ApiResult.Success && current.selectedReturn?.id == detail.data.id &&
+                            !documentCommandInFlight) detail.data else current.selectedReturn
+                    )
+                }
+                WmsTab.WRITE_OFFS -> {
+                    val rows = repository.listWriteOffs(null, state.writeOffStatusFilter)
+                    val detail = state.selectedWriteOff?.let { repository.getWriteOff(it.id) }
+                    val current = _uiState.value
+                    if (version != syncVersion || current.writeOffStatusFilter != state.writeOffStatusFilter) return@launch
+                    _uiState.value = current.copy(
+                        writeOffs = (rows as? ApiResult.Success)?.data ?: current.writeOffs,
+                        selectedWriteOff = if (detail is ApiResult.Success && current.selectedWriteOff?.id == detail.data.id &&
+                            !documentCommandInFlight) detail.data else current.selectedWriteOff
+                    )
+                }
+                WmsTab.INVENTORIES -> {
+                    val rows = repository.listInventories(null, state.inventoryStatusFilter)
+                    val detail = state.selectedInventory?.let { repository.getInventory(it.id) }
+                    val current = _uiState.value
+                    if (version != syncVersion || current.inventoryStatusFilter != state.inventoryStatusFilter) return@launch
+                    _uiState.value = current.copy(
+                        inventories = (rows as? ApiResult.Success)?.data ?: current.inventories,
+                        selectedInventory = if (detail is ApiResult.Success && current.selectedInventory?.id == detail.data.id &&
+                            !documentCommandInFlight) detail.data else current.selectedInventory
+                    )
+                }
+                else -> Unit
+            }
         }
     }
 

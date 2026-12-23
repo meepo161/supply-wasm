@@ -143,7 +143,10 @@ class BomViewModel(
     }
 
     /** Refreshes BOM lists and the open model/revision without disturbing forms. */
+    private var syncVersion = 0L
+
     fun refreshFromSync() {
+        val version = ++syncVersion
         viewModelScope.launch {
             val initial = _uiState.value
             val modelId = initial.selectedModel?.id
@@ -152,26 +155,27 @@ class BomViewModel(
             val revisions = modelId?.let { bomRepository.listRevisions(it) }
             val revision = revisionId?.let { bomRepository.getRevision(it) }
             val lines = revisionId?.let { bomRepository.listLines(it) }
+            if (version != syncVersion) return@launch
             val current = _uiState.value
             // Do not let a response for the previous card replace a newly
             // selected card while the user is working in a dialog.
             if (current.selectedModel?.id != modelId || current.selectedRevision?.id != revisionId) {
                 _uiState.value = current.copy(
-                    models = (models as? ApiResult.Success<List<ProductModelDto>>)?.data ?: current.models
+                    models = (models as? ApiResult.Success)?.data ?: current.models
                 )
                 return@launch
             }
             _uiState.value = current.copy(
-                models = (models as? ApiResult.Success<List<ProductModelDto>>)?.data ?: current.models,
+                models = (models as? ApiResult.Success)?.data ?: current.models,
                 selectedModel = modelId?.let { id ->
-                    (models as? ApiResult.Success<List<ProductModelDto>>)?.data?.firstOrNull { it.id == id }
+                    (models as? ApiResult.Success)?.data?.firstOrNull { it.id == id }
                         ?: current.selectedModel
                 } ?: current.selectedModel,
-                revisions = (revisions as? ApiResult.Success<List<org.example.project.dto.BomRevisionSummaryDto>>)?.data
+                revisions = (revisions as? ApiResult.Success)?.data
                     ?: current.revisions,
-                selectedRevision = (revision as? ApiResult.Success<org.example.project.dto.BomRevisionDto>)?.data
+                selectedRevision = (revision as? ApiResult.Success)?.data
                     ?: current.selectedRevision,
-                revisionLines = (lines as? ApiResult.Success<List<org.example.project.dto.BomLineDto>>)?.data
+                revisionLines = (lines as? ApiResult.Success)?.data
                     ?: current.revisionLines
             )
         }
