@@ -23,6 +23,11 @@ class PurchaseOrderApprovalTarget(
         currentUser.requirePermission("purchase_orders", "create")
         val row = dsl.selectFrom(PURCHASE_ORDERS).where(PURCHASE_ORDERS.ID.eq(targetId)).fetchOne()
             ?: throw NotFoundException("purchase_order", targetId)
+        if (row.status != "PENDING_APPROVAL") {
+            throw ConflictException(
+                "Purchase order approval can only start from PENDING_APPROVAL; current status is ${row.status}"
+            )
+        }
         return row.version ?: 0L
     }
 
@@ -38,12 +43,16 @@ class PurchaseOrderApprovalTarget(
             ?: throw NotFoundException("purchase_order", targetId)
 
     override fun completeApproval(targetId: Long, expectedVersion: Long, decidedBy: Long) {
+        val approvedAt = OffsetDateTime.now()
         val updated = dsl.update(PURCHASE_ORDERS)
             .set(PURCHASE_ORDERS.STATUS, "APPROVED")
-            .set(PURCHASE_ORDERS.UPDATED_AT, OffsetDateTime.now())
+            .set(PURCHASE_ORDERS.APPROVED_BY, decidedBy)
+            .set(PURCHASE_ORDERS.APPROVED_AT, approvedAt)
+            .set(PURCHASE_ORDERS.UPDATED_AT, approvedAt)
             .set(PURCHASE_ORDERS.VERSION, PURCHASE_ORDERS.VERSION.plus(1))
             .where(PURCHASE_ORDERS.ID.eq(targetId))
             .and(PURCHASE_ORDERS.VERSION.eq(expectedVersion))
+            .and(PURCHASE_ORDERS.STATUS.eq("PENDING_APPROVAL"))
             .execute()
         if (updated == 0) throw ConflictException("Purchase order version conflict on approval")
         auditService.log(decidedBy, "PO_APPROVAL_COMPLETED", "PURCHASE_ORDER", targetId)

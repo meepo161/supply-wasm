@@ -165,6 +165,84 @@ class PurchaseOrderRoutesTest {
     }
 
     @Test
+    fun `approval route only accepts pending purchase orders`() = testApp {
+        val ctx = bootstrap()
+        val order = createOrderForSelectedOffer(ctx, quantity = "2", unitPrice = "500.00")
+        val submitted = action(ctx.buyer, order.id, "submit", order.version, "route-submit")
+        val admin = loginClient("admin", "admin123")
+        val templateResponse = admin.post("/api/approvals/templates") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                stringify(
+                    CreateApprovalTemplateRequest(
+                        code = "PO-ROUTE-${UUID.randomUUID()}",
+                        name = "Purchase order route",
+                        targetType = "PURCHASE_ORDER",
+                        stages = listOf(
+                            ApprovalStageInput(
+                                stageNo = 1,
+                                name = "Approver",
+                                decisionPolicy = ApprovalDecisionPolicy.ALL,
+                                assignees = listOf(
+                                    ApprovalAssigneeInput(
+                                        type = ApprovalAssigneeType.USER,
+                                        userId = ctx.approverId
+                                    )
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        }
+        assertEquals(HttpStatusCode.Created, templateResponse.status, templateResponse.bodyAsText())
+        val template = templateResponse.bodyAs<ApiResponse<ApprovalTemplateDto>>().data!!
+
+        val started = admin.post("/api/approvals/routes") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                stringify(
+                    StartApprovalRouteRequest(
+                        templateId = template.id,
+                        targetType = "PURCHASE_ORDER",
+                        targetId = submitted.id,
+                        idempotencyKey = "po-route-${UUID.randomUUID()}"
+                    )
+                )
+            )
+        }
+        assertEquals(HttpStatusCode.Created, started.status, started.bodyAsText())
+        val route = started.bodyAs<ApiResponse<ApprovalRouteDto>>().data!!
+        val decided = ctx.approver.post("/api/approvals/routes/${route.id}/decisions") {
+            contentType(ContentType.Application.Json)
+            setBody(stringify(SubmitApprovalDecisionRequest(ApprovalDecision.APPROVE)))
+        }
+        assertEquals(HttpStatusCode.OK, decided.status, decided.bodyAsText())
+        val routeApproved = getOrder(ctx.buyer, submitted.id)
+        assertEquals(PurchaseOrderStatus.APPROVED, routeApproved.status)
+        assertNotNull(routeApproved.approvedAt)
+        assertEquals(ctx.approverId, routeApproved.approvedBy)
+
+        val approved = routeApproved
+        val sent = action(ctx.buyer, approved.id, "send", approved.version, "route-send")
+        val rejected = admin.post("/api/approvals/routes") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                stringify(
+                    StartApprovalRouteRequest(
+                        templateId = template.id,
+                        targetType = "PURCHASE_ORDER",
+                        targetId = sent.id,
+                        idempotencyKey = "po-route-sent-${UUID.randomUUID()}"
+                    )
+                )
+            )
+        }
+        assertEquals(HttpStatusCode.Conflict, rejected.status, rejected.bodyAsText())
+        assertEquals(PurchaseOrderStatus.SENT, getOrder(ctx.buyer, sent.id).status)
+    }
+
+    @Test
     fun `order cannot be created from an offer that is not selected`() = testApp {
         val ctx = bootstrap()
         val demand = getDemand(ctx.fromInitiator, ctx.demandId)
@@ -428,6 +506,7 @@ class PurchaseOrderRoutesTest {
         val fromInitiator: HttpClient,
         val buyer: HttpClient,
         val approver: HttpClient,
+        val approverId: Long,
         val supplierId: Long,
         val demandId: Long
     )
@@ -437,7 +516,7 @@ class PurchaseOrderRoutesTest {
         createUserWithRole(admin, "admin", "admin123", "Admin User", emptyList())
         createUserWithRole(admin, "initiator", "password", "Init", initiatorPermissions())
         createUserWithRole(admin, "buyer", "password", "Buyer", buyerPermissions())
-        createUserWithRole(admin, "approver", "password", "Approver", approverPermissions())
+        val approverUser = createUserWithRole(admin, "approver", "password", "Approver", approverPermissions())
         val initiator = loginClient("initiator", "password")
         val buyer = loginClient("buyer", "password")
         val approver = loginClient("approver", "password")
@@ -448,7 +527,7 @@ class PurchaseOrderRoutesTest {
         if (verifySupplier) {
             setVerified(admin, supplierCard.supplier.id, supplierCard.supplier.version)
         }
-        return Ctx(initiator, buyer, approver, supplierCard.supplier.id, demand.header.id)
+        return Ctx(initiator, buyer, approver, approverUser.id, supplierCard.supplier.id, demand.header.id)
     }
 
     /** Потребность → предложение → выбор инициатором. Возвращает выбранное предложение. */

@@ -58,6 +58,7 @@ data class DemandHeaderDto(
     val initiatorName: String? = null,
     val selectedSupplierName: String? = null,
     val selectedGrossTotal: String? = null,
+    val selectedCurrency: String? = null,
     val isPaid: Boolean = false,
     val paidAt: String? = null,
     val projectName: String? = null,
