@@ -23,6 +23,7 @@ import org.example.project.dto.ErpEventDto
 import org.example.project.dto.OnlineUserDto
 import org.example.project.dto.PresenceSnapshotDto
 import org.example.project.plugins.RequireAuthPlugin
+import org.example.project.plugins.currentUser
 import org.example.project.repository.UserRepository
 import org.example.project.service.SessionService
 import java.util.*
@@ -54,6 +55,12 @@ fun Route.erpEventWebSocketRoutes(
     }
 
     route("/api/erp-events") {
+        install(org.example.project.plugins.RequireAuthPlugin) {}
+
+        get("/versions") {
+            call.respond(HttpStatusCode.OK, ApiResponse.success(erpEventBus.latestVersions(call.currentUser().userId)))
+        }
+
         install(ErpWsHandshakeGuard) {
             isAllowed = { call ->
                 isErpHandshakeAllowed(call, sessionService, cookieName, allowedOrigins)
@@ -86,6 +93,14 @@ fun Route.erpEventWebSocketRoutes(
                         }
                     }
             }
+            val userLiveJob = launch {
+                erpEventBus.userEvents.collect { userEvent ->
+                    if (userEvent.userId != user.userId) return@collect
+                    sendLock.withLock {
+                        outgoing.send(Frame.Text(json.encodeToString(userEvent.event)))
+                    }
+                }
+            }
 
             try {
                 subscribed.await()
@@ -96,6 +111,7 @@ fun Route.erpEventWebSocketRoutes(
                 incoming.consumeEach { }
             } finally {
                 liveJob.cancel()
+                userLiveJob.cancel()
                 PresenceRegistry.disconnect(user.userId, erpEventBus) { expire ->
                     call.application.launch {
                         delay(10_000L)
