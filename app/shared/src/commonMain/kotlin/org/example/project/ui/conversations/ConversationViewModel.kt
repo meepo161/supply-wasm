@@ -93,6 +93,8 @@ class ConversationViewModel(
     private val lastReadRequests = mutableMapOf<String, Long>()
     private var realtimeMerger = ConversationRealtimeMerger()
     private var listRequestVersion = 0
+    private var inboxRefreshVersion = 0L
+    private var inboxRefreshJob: Job? = null
     private var released = false
     private val navigationGate = ConversationNavigationGate()
 
@@ -211,6 +213,76 @@ class ConversationViewModel(
     }
 
     fun loadConversations() = loadAll()
+
+    /**
+     * Silently synchronizes the inbox after a conversation event.
+     *
+     * This intentionally does not reset list state or conversation state: CHAT
+     * events can arrive while the user is typing, filtering, or navigating.
+     * A generation invalidates an older refresh (and any regular list request)
+     * so a slow response cannot put stale data back on screen.
+     */
+    fun refreshInbox() {
+        if (released) return
+
+        val generation = ++inboxRefreshVersion
+        val selected = _uiState.value.selectedConversation
+        val navigation = navigationGate.snapshot()
+        val requestVersion = ++listRequestVersion
+        inboxRefreshJob?.cancel()
+        inboxRefreshJob = coroutineScope.launch {
+            try {
+                launch {
+                    when (
+                        val result = conversationRepository.listWorkspace(
+                            query = _uiState.value.query.takeIf { it.isNotBlank() },
+                            kind = _uiState.value.kindFilter,
+                            filter = _uiState.value.listFilter,
+                            cursor = null,
+                            limit = WORKSPACE_PAGE_SIZE
+                        )
+                    ) {
+                        is ApiResult.Success -> {
+                            if (released || generation != inboxRefreshVersion ||
+                                requestVersion != listRequestVersion
+                            ) return@launch
+                            val items = result.data.items
+                            _uiState.value = _uiState.value.copy(
+                                items = items,
+                                conversations = items.map { it.toConversationDto() },
+                                nextCursor = result.data.nextCursor,
+                                hasMore = result.data.hasMore
+                            ).withMergedEntries(currentUser)
+                        }
+                        is ApiResult.Error -> Unit
+                    }
+                }
+
+                if (selected != null) {
+                    catchUp(
+                        selected.id,
+                        selected.kind,
+                        reportErrors = false,
+                        navigation = navigation,
+                        inboxGeneration = generation
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ConversationAccessRevokedException) {
+                if (generation == inboxRefreshVersion &&
+                    selected != null && isSameConversation(
+                        _uiState.value.selectedConversation, selected.id, selected.kind
+                    )
+                ) {
+                    revokeConversationAccess(selected.id, selected.kind)
+                }
+            } catch (_: Exception) {
+                // Refreshes are best-effort and must not surface a transient
+                // CHAT-event failure as an inbox error.
+            }
+        }
+    }
 
     fun loadUserOptions() {
         if (released) return
@@ -1404,15 +1476,18 @@ class ConversationViewModel(
         conversationId: Long,
         kind: ConversationKind,
         reportErrors: Boolean,
-        navigation: Long? = null
+        navigation: Long? = null,
+        inboxGeneration: Long? = null
     ) {
         var after = _uiState.value.messages.messages.lastOrNull()?.id
         var iterations = 0
         while (iterations < MAX_MESSAGE_PAGES) {
             if (navigation != null && !navigationGate.isCurrent(navigation)) return
+            if (inboxGeneration != null && inboxGeneration != inboxRefreshVersion) return
             when (val result = conversationRepository.listMessages(conversationId, after = after)) {
                 is ApiResult.Success -> {
                     if (navigation != null && !navigationGate.isCurrent(navigation)) return
+                    if (inboxGeneration != null && inboxGeneration != inboxRefreshVersion) return
                     result.data.messages.forEach { appendMessages(conversationId, kind, listOf(it)) }
                     if (!result.data.hasMore || result.data.messages.isEmpty()) break
                     after = result.data.messages.last().id
@@ -2084,6 +2159,9 @@ class ConversationViewModel(
         if (!released) {
             released = true
             listRequestVersion++
+            inboxRefreshVersion++
+            inboxRefreshJob?.cancel()
+            inboxRefreshJob = null
             navigationGate.next()
             messageSearchGeneration++
             messageSearchJob?.cancel()

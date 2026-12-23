@@ -277,6 +277,7 @@ class ConversationNavigationGate {
     private var current = 0L
 
     fun next(): Long = ++current
+    fun snapshot(): Long = current
     fun invalidate() {
         ++current
     }
