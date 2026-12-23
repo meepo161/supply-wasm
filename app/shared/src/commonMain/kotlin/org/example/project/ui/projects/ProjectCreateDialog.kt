@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.padding
 import org.example.project.ui.theme.OutlinedTextField
 import org.example.project.ui.theme.SelectableText as Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.example.project.dto.UserDto
@@ -25,6 +29,14 @@ fun ProjectCreateDialog(
     onCreate: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var startValid by remember(form.plannedStartAt) {
+        mutableStateOf(form.plannedStartAt.isBlank() || org.example.project.ui.theme.ErpDates.parse(form.plannedStartAt) != null)
+    }
+    var endValid by remember(form.plannedEndAt) {
+        mutableStateOf(form.plannedEndAt.isBlank() || org.example.project.ui.theme.ErpDates.parse(form.plannedEndAt) != null)
+    }
+    val canSubmit = canSubmitProjectCreate(form, startValid, endValid)
+
     ErpDialog(
         title = "Новый проект",
         subtitle = "Карточка создаётся в статусе «Черновик»",
@@ -32,6 +44,7 @@ fun ProjectCreateDialog(
         gradient = Gradients.Primary,
         width = 680.dp,
         confirmText = "Создать черновик",
+        confirmEnabled = canSubmit,
         onConfirm = onCreate,
         onDismiss = onDismiss
     ) {
@@ -101,6 +114,7 @@ fun ProjectCreateDialog(
                 onValueChange = { onFormChange(form.copy(plannedStartAt = it)) },
                 label = "Плановое начало",
                 format = org.example.project.ui.theme.DateValueFormat.START_OF_DAY_UTC,
+                onValidityChange = { startValid = it },
                 modifier = Modifier.weight(1f)
             )
             org.example.project.ui.theme.ErpDateField(
@@ -108,6 +122,7 @@ fun ProjectCreateDialog(
                 onValueChange = { onFormChange(form.copy(plannedEndAt = it)) },
                 label = "Плановое окончание",
                 format = org.example.project.ui.theme.DateValueFormat.START_OF_DAY_UTC,
+                onValidityChange = { endValid = it },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -121,6 +136,9 @@ fun ProjectCreateDialog(
         )
     }
 }
+
+internal fun canSubmitProjectCreate(form: ProjectCreateForm, startValid: Boolean, endValid: Boolean): Boolean =
+    form.name.isNotBlank() && form.projectType != null && form.ownerId != null && startValid && endValid
 
 private fun org.example.project.dto.UserDto.toUserDto(): UserDto = UserDto(
     id = id,

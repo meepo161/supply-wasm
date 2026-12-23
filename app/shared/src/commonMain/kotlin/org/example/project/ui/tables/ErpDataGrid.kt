@@ -88,6 +88,11 @@ internal data class GridLabel(val title: String, val subtitle: String) {
     override fun toString(): String = "$title\n$subtitle"
 }
 
+/** A cell whose visible text differs from the value used for sorting. */
+internal data class GridCell(val display: String, val sortKey: Any?) {
+    override fun toString(): String = display
+}
+
 private fun isQuantity(key: String) = key == "Факт" || key == "Резерв" || key == "Доступно"
 
 private fun minimumWidth(key: String): Float = when {
@@ -821,15 +826,23 @@ private fun defaultColumnWidthByName(columnName: String): Float {
 }
 
 internal fun compareCellValues(a: Any?, b: Any?): Int {
-    val sa = a?.toString()?.trim().orEmpty()
-    val sb = b?.toString()?.trim().orEmpty()
+    val sa = (a as? GridCell)?.display?.trim() ?: a?.toString()?.trim().orEmpty()
+    val sb = (b as? GridCell)?.display?.trim() ?: b?.toString()?.trim().orEmpty()
     if (sa == sb) return 0
     if (sa.isEmpty() || sa == "—") return 1
     if (sb.isEmpty() || sb == "—") return -1
-    val da = sa.replace(',', '.').toDoubleOrNull()
-    val db = sb.replace(',', '.').toDoubleOrNull()
+    val emptySortA = a is GridCell && a.sortKey == null
+    val emptySortB = b is GridCell && b.sortKey == null
+    if (emptySortA != emptySortB) return if (emptySortA) 1 else -1
+    val va = (a as? GridCell)?.sortKey ?: sa
+    val vb = (b as? GridCell)?.sortKey ?: sb
+    val ka = va?.toString()?.trim().orEmpty()
+    val kb = vb?.toString()?.trim().orEmpty()
+    if (ka == kb) return 0
+    val da = ka.replace(',', '.').toDoubleOrNull()
+    val db = kb.replace(',', '.').toDoubleOrNull()
     if (da != null && db != null) return da.compareTo(db)
-    return sa.lowercase().compareTo(sb.lowercase())
+    return ka.lowercase().compareTo(kb.lowercase())
 }
 
 private fun statusCellColorOrNull(columnKey: String, value: String): Color? {

@@ -6,6 +6,7 @@ import kotlin.test.assertTrue
 import org.example.project.ui.tables.decodeColumnWidths
 import org.example.project.ui.tables.encodeColumnWidths
 import org.example.project.ui.tables.GridLabel
+import org.example.project.ui.tables.GridCell
 import org.example.project.ui.tables.fitColumnWidths
 import org.example.project.ui.tables.compareCellValues
 
@@ -26,6 +27,14 @@ class PersistentDataGridTest {
         assertTrue(cell.toString().contains("Z-125"))
         assertTrue(compareCellValues(cell, GridLabel("Тележка", "A-001")) < 0)
         assertTrue(compareCellValues("2,5", "10") < 0)
+    }
+
+    @Test
+    fun `grid sorts a displayed date range by its ISO start date`() {
+        val january = GridCell("01.02.2027 · 05.02.2027", "2027-02-01")
+        val januaryEnd = GridCell("31.01.2027 · 02.02.2027", "2027-01-31")
+
+        assertTrue(compareCellValues(januaryEnd, january) < 0)
     }
 
     @Test
