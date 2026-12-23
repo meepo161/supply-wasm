@@ -89,7 +89,7 @@ internal data class GridLabel(val title: String, val subtitle: String) {
 }
 
 /** A cell whose visible text differs from the value used for sorting. */
-internal data class GridCell(val display: String, val sortKey: Any?) {
+internal data class GridCell(val display: String, val sortKey: String?) {
     override fun toString(): String = display
 }
 
@@ -198,11 +198,9 @@ fun ErpDataGrid(
         if (col == null || sortDirection == SortDirection.NONE) {
             filteredRows
         } else {
-            val cmp = Comparator<GridRow> { a, b ->
-                compareCellValues(a.values.getOrNull(col), b.values.getOrNull(col))
+            filteredRows.sortedWith { a, b ->
+                compareCellValues(a.values.getOrNull(col), b.values.getOrNull(col), sortDirection == SortDirection.DESC)
             }
-            if (sortDirection == SortDirection.ASC) filteredRows.sortedWith(cmp)
-            else filteredRows.sortedWith(cmp.reversed())
         }
     }
 
@@ -825,24 +823,21 @@ private fun defaultColumnWidthByName(columnName: String): Float {
     }
 }
 
-internal fun compareCellValues(a: Any?, b: Any?): Int {
-    val sa = (a as? GridCell)?.display?.trim() ?: a?.toString()?.trim().orEmpty()
-    val sb = (b as? GridCell)?.display?.trim() ?: b?.toString()?.trim().orEmpty()
-    if (sa == sb) return 0
-    if (sa.isEmpty() || sa == "—") return 1
-    if (sb.isEmpty() || sb == "—") return -1
-    val emptySortA = a is GridCell && a.sortKey == null
-    val emptySortB = b is GridCell && b.sortKey == null
-    if (emptySortA != emptySortB) return if (emptySortA) 1 else -1
-    val va = (a as? GridCell)?.sortKey ?: sa
-    val vb = (b as? GridCell)?.sortKey ?: sb
-    val ka = va?.toString()?.trim().orEmpty()
-    val kb = vb?.toString()?.trim().orEmpty()
-    if (ka == kb) return 0
-    val da = ka.replace(',', '.').toDoubleOrNull()
-    val db = kb.replace(',', '.').toDoubleOrNull()
+internal fun compareCellValues(a: Any?, b: Any?, descending: Boolean = false): Int {
+    if (a is GridCell && b is GridCell) {
+        // Keep projects without a planned start at the bottom in both directions.
+        if (a.sortKey == null || b.sortKey == null) return compareValues(b.sortKey, a.sortKey)
+        return if (descending) b.sortKey.compareTo(a.sortKey) else a.sortKey.compareTo(b.sortKey)
+    }
+    val sa = (if (descending) b else a)?.toString()?.trim().orEmpty()
+    val sb = (if (descending) a else b)?.toString()?.trim().orEmpty()
+    val emptyA = sa.isEmpty() || sa == "—"
+    val emptyB = sb.isEmpty() || sb == "—"
+    if (emptyA || emptyB) return emptyA.compareTo(emptyB)
+    val da = sa.replace(',', '.').toDoubleOrNull()
+    val db = sb.replace(',', '.').toDoubleOrNull()
     if (da != null && db != null) return da.compareTo(db)
-    return ka.lowercase().compareTo(kb.lowercase())
+    return sa.lowercase().compareTo(sb.lowercase())
 }
 
 private fun statusCellColorOrNull(columnKey: String, value: String): Color? {

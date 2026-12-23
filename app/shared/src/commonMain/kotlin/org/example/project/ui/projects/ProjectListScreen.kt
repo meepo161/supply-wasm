@@ -205,7 +205,7 @@ fun ProjectListScreen(
                                 GridCell(
                                     display = if (s == "—" && e == "—") "—" else "$s · $e",
                                     sortKey = p.plannedStartAt?.take(10)
-                                ) as Any?
+                                )
                             }
                         )
                     }

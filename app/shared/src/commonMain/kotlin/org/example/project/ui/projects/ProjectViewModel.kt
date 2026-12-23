@@ -554,25 +554,7 @@ class ProjectViewModel(
      */
     fun openProjectById(projectId: Long) {
         // Вкладки от предыдущего проекта не должны переезжать в новый.
-        _uiState.value = _uiState.value.clearSelectedProjectForNavigation().copy(
-            detailLoading = true,
-            openError = null,
-            memberError = null,
-            selectedTab = ProjectTab.OVERVIEW,
-            tabError = null,
-            summary = null,
-            tasks = emptyList(),
-            demands = emptyList(),
-            documents = emptyList(),
-            history = emptyList(),
-            taskStatusFilter = null,
-            loadedTabs = emptySet(),
-            stages = emptyList(),
-            risks = emptyList(),
-            planSummary = null,
-            riskStatusFilter = null,
-            planError = null
-        )
+        _uiState.value = _uiState.value.clearSelectedProjectForNavigation()
         // projectTasksProjectId фиксирует целевой проект: задачи и UI не покажут
         // данные прежней карточки, если пользователь успел переключиться.
         loadProjectTasks(projectId)
@@ -842,7 +824,30 @@ class ProjectViewModel(
 }
 
 internal fun ProjectsUiState.clearSelectedProjectForNavigation(): ProjectsUiState =
-    copy(selectedProject = null)
+    copy(
+        selectedProject = null,
+        error = null,
+        openForm = OpenProjectForm(),
+        supplyOverview = null,
+        supplyError = null,
+        detailLoading = true,
+        openError = null,
+        memberError = null,
+        selectedTab = ProjectTab.OVERVIEW,
+        tabError = null,
+        summary = null,
+        tasks = emptyList(),
+        demands = emptyList(),
+        documents = emptyList(),
+        history = emptyList(),
+        taskStatusFilter = null,
+        loadedTabs = emptySet(),
+        stages = emptyList(),
+        risks = emptyList(),
+        planSummary = null,
+        riskStatusFilter = null,
+        planError = null
+    )
 
 data class ProjectsUiState(
     val requestedContract: Long? = null,

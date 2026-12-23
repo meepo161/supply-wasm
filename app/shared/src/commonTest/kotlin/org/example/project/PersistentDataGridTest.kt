@@ -31,10 +31,14 @@ class PersistentDataGridTest {
 
     @Test
     fun `grid sorts a displayed date range by its ISO start date`() {
-        val january = GridCell("01.02.2027 · 05.02.2027", "2027-02-01")
+        val february = GridCell("01.02.2027 · 05.02.2027", "2027-02-01")
         val januaryEnd = GridCell("31.01.2027 · 02.02.2027", "2027-01-31")
 
-        assertTrue(compareCellValues(januaryEnd, january) < 0)
+        assertTrue(compareCellValues(januaryEnd, february) < 0)
+        assertTrue(compareCellValues(januaryEnd, february, descending = true) > 0)
+        val missing = GridCell("—", null)
+        assertTrue(compareCellValues(missing, february) > 0)
+        assertTrue(compareCellValues(missing, february, descending = true) > 0)
     }
 
     @Test
