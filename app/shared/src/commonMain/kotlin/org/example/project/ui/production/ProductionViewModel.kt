@@ -217,6 +217,11 @@ class ProductionViewModel(
         order?.let { loadOrder(it.id) }
     }
 
+    /** Opens a production order found through the global search. */
+    fun openOrder(id: Long) {
+        loadOrder(id)
+    }
+
     fun refreshSelectedOrder() {
         _uiState.value.selectedOrder?.let { loadOrder(it.id) }
     }

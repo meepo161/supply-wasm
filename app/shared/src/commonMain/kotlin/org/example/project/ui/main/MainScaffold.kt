@@ -489,6 +489,32 @@ fun MainScaffold(
             selected = NavigationDestination.BOM
         }
     }
+    val onOpenUser: (Long) -> Unit = { userId ->
+        if (NavigationDestination.ADMIN in destinations) {
+            adminViewModel?.selectUser(userId)
+            selected = NavigationDestination.ADMIN
+        }
+    }
+    val onOpenSupplier: (Long) -> Unit = { supplierId ->
+        if (NavigationDestination.DEMANDS in destinations && supplierViewModel != null) {
+            supplyTab = org.example.project.ui.supplier.SupplyTab.SUPPLIERS
+            supplierViewModel.selectSupplier(supplierId)
+            selected = NavigationDestination.DEMANDS
+        }
+    }
+    val onOpenReceipt: (Long) -> Unit = { receiptId ->
+        if (NavigationDestination.WMS in destinations) {
+            wmsViewModel?.selectTab(org.example.project.ui.wms.WmsTab.RECEIPTS)
+            wmsViewModel?.openReceipt(receiptId)
+            selected = NavigationDestination.WMS
+        }
+    }
+    val onOpenProductionOrder: (Long) -> Unit = { orderId ->
+        if (NavigationDestination.PRODUCTION in destinations) {
+            productionViewModel?.openOrder(orderId)
+            selected = NavigationDestination.PRODUCTION
+        }
+    }
 
     // Реактивные звуковые и всплывающие уведомления с прямым переходом к сущности.
     androidx.compose.runtime.LaunchedEffect(notificationViewModel) {
@@ -661,6 +687,15 @@ fun MainScaffold(
                     onOpenProject = onOpenProject,
                     onOpenDocument = onOpenDocument,
                     onOpenNomenclature = onOpenNomenclature,
+                    onOpenPurchaseOrder = { orderId -> onOpenPurchaseOrder(orderId, "") }
+                        .takeIf { NavigationDestination.DEMANDS in destinations || NavigationDestination.WMS in destinations },
+                    onOpenDemand = onOpenDemand.takeIf { NavigationDestination.DEMANDS in destinations },
+                    onOpenUser = onOpenUser.takeIf { NavigationDestination.ADMIN in destinations },
+                    onOpenSupplier = onOpenSupplier.takeIf {
+                        NavigationDestination.DEMANDS in destinations && supplierViewModel != null
+                    },
+                    onOpenReceipt = onOpenReceipt.takeIf { NavigationDestination.WMS in destinations },
+                    onOpenProductionOrder = onOpenProductionOrder.takeIf { NavigationDestination.PRODUCTION in destinations },
                     isFavorite = selected in favoriteDestinations,
                     onToggleFavorite = { onToggleFavorite(selected) },
                     unreadNotifications = unreadNotifications,
@@ -866,6 +901,12 @@ private fun TopBar(
     onOpenProject: (Long) -> Unit,
     onOpenDocument: (Long) -> Unit,
     onOpenNomenclature: (Long) -> Unit,
+    onOpenPurchaseOrder: ((Long) -> Unit)?,
+    onOpenDemand: ((Long) -> Unit)?,
+    onOpenUser: ((Long) -> Unit)?,
+    onOpenSupplier: ((Long) -> Unit)?,
+    onOpenReceipt: ((Long) -> Unit)?,
+    onOpenProductionOrder: ((Long) -> Unit)?,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     unreadNotifications: Int,
@@ -893,6 +934,12 @@ private fun TopBar(
             onOpenProject = onOpenProject,
             onOpenDocument = onOpenDocument,
             onOpenNomenclature = onOpenNomenclature,
+            onOpenPurchaseOrder = onOpenPurchaseOrder,
+            onOpenDemand = onOpenDemand,
+            onOpenUser = onOpenUser,
+            onOpenSupplier = onOpenSupplier,
+            onOpenReceipt = onOpenReceipt,
+            onOpenProductionOrder = onOpenProductionOrder,
             focusRequester = searchFocus,
             onClose = { mobileSearch = false },
             modifier = modifier

@@ -96,9 +96,9 @@ class SearchViewModel(
     }
 
     /** Плоский список результатов в порядке отображения — для клавиатурной навигации. */
-    fun flatResults(): List<SearchResultRef> =
+    fun flatResults(navigableTypes: Set<SearchResultType> = SearchResultType.entries.toSet()): List<SearchResultRef> =
         _uiState.value.groups.flatMap { group ->
-            group.items.map { item ->
+            group.items.filter { it.type in navigableTypes }.map { item ->
                 SearchResultRef(
                     type = item.type,
                     id = item.id,
@@ -109,8 +109,8 @@ class SearchViewModel(
             }
         }
 
-    fun moveHighlight(delta: Int) {
-        val count = flatResults().size
+    fun moveHighlight(delta: Int, navigableTypes: Set<SearchResultType> = SearchResultType.entries.toSet()) {
+        val count = flatResults(navigableTypes).size
         if (count == 0) return
         val next = (_uiState.value.highlightedIndex + delta).coerceIn(0, count - 1)
         _uiState.value = _uiState.value.copy(highlightedIndex = next)
@@ -120,9 +120,11 @@ class SearchViewModel(
         _uiState.value = _uiState.value.copy(highlightedIndex = index)
     }
 
-    fun highlighted(): SearchResultRef? = flatResults().getOrNull(_uiState.value.highlightedIndex)
+    fun highlighted(navigableTypes: Set<SearchResultType> = SearchResultType.entries.toSet()): SearchResultRef? =
+        flatResults(navigableTypes).getOrNull(_uiState.value.highlightedIndex)
 
-    fun totalCount(): Int = flatResults().size
+    fun totalCount(navigableTypes: Set<SearchResultType> = SearchResultType.entries.toSet()): Int =
+        flatResults(navigableTypes).size
 
     private companion object {
         const val debounceMillis = 250L
@@ -149,3 +151,33 @@ data class SearchResultRef(
     val number: String?,
     val parentId: Long? = null
 )
+
+/** Действия, которые глобальный поиск умеет выполнить без потери контекста. */
+enum class SearchResultAction {
+    TASK,
+    PROJECT,
+    DOCUMENT,
+    NOMENCLATURE,
+    PURCHASE_ORDER,
+    DEMAND,
+    USER,
+    SUPPLIER,
+    RECEIPT,
+    PRODUCTION_ORDER,
+    UNSUPPORTED
+}
+
+fun searchResultAction(type: SearchResultType): SearchResultAction = when (type) {
+    SearchResultType.TASK, SearchResultType.MESSAGE -> SearchResultAction.TASK
+    SearchResultType.PROJECT -> SearchResultAction.PROJECT
+    SearchResultType.DOCUMENT -> SearchResultAction.DOCUMENT
+    SearchResultType.NOMENCLATURE -> SearchResultAction.NOMENCLATURE
+    SearchResultType.PURCHASE_ORDER -> SearchResultAction.PURCHASE_ORDER
+    SearchResultType.DEMAND -> SearchResultAction.DEMAND
+    SearchResultType.USER -> SearchResultAction.USER
+    SearchResultType.SUPPLIER -> SearchResultAction.SUPPLIER
+    SearchResultType.RECEIPT -> SearchResultAction.RECEIPT
+    SearchResultType.PRODUCTION_ORDER -> SearchResultAction.PRODUCTION_ORDER
+}
+
+fun searchResultAction(ref: SearchResultRef): SearchResultAction = searchResultAction(ref.type)

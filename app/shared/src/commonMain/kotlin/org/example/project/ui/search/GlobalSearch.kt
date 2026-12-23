@@ -79,7 +79,7 @@ import org.example.project.ui.theme.SkeletonLine
  * - поиск постоянно доступен из верхней панели;
  * - результаты группируются по типам и ведут к первичным записям;
  * - сервер сам ограничивает выборку правами, клиент не запрашивает закрытые типы;
- * - нереализованные типы объектов не показываются как категории.
+ * - типы без доступного клиентского маршрута остаются информативными, но неактивными.
  */
 @Composable
 fun GlobalSearchBox(
@@ -88,23 +88,59 @@ fun GlobalSearchBox(
     onClose: () -> Unit,
     onOpenTask: (Long) -> Unit,
     onOpenProject: (Long) -> Unit,
-    onOpenDocument: (Long) -> Unit = {},
-    onOpenNomenclature: (Long) -> Unit = {},
+    onOpenDocument: ((Long) -> Unit)? = null,
+    onOpenNomenclature: ((Long) -> Unit)? = null,
+    onOpenPurchaseOrder: ((Long) -> Unit)? = null,
+    onOpenDemand: ((Long) -> Unit)? = null,
+    onOpenUser: ((Long) -> Unit)? = null,
+    onOpenSupplier: ((Long) -> Unit)? = null,
+    onOpenReceipt: ((Long) -> Unit)? = null,
+    onOpenProductionOrder: ((Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
     var expanded by remember { mutableStateOf(false) }
     val palette = LocalBrandPalette.current
+    val navigableTypes = SearchResultType.entries.filter { type ->
+        resultHandler(
+            searchResultAction(type),
+            onOpenTask,
+            onOpenProject,
+            onOpenDocument,
+            onOpenNomenclature,
+            onOpenPurchaseOrder,
+            onOpenDemand,
+            onOpenUser,
+            onOpenSupplier,
+            onOpenReceipt,
+            onOpenProductionOrder
+        ) != null
+    }.toSet()
 
     val density = LocalDensity.current
     var fieldWidthPx by remember { mutableStateOf(0) }
 
-    // Переход к результату закрывает список и очищает запрос (N-13).
+    // Переход к поддерживаемому результату закрывает список и очищает запрос.
+    // Неподдерживаемые типы остаются на месте: их нельзя «открыть» фиктивным кликом.
     val openAndReset: (SearchResultRef) -> Unit = { ref ->
-        expanded = false
-        openResult(ref, onOpenTask, onOpenProject, onOpenDocument, onOpenNomenclature)
-        viewModel.clear()
-        onClose()
+        if (openResult(
+                ref,
+                onOpenTask,
+                onOpenProject,
+                onOpenDocument,
+                onOpenNomenclature,
+                onOpenPurchaseOrder,
+                onOpenDemand,
+                onOpenUser,
+                onOpenSupplier,
+                onOpenReceipt,
+                onOpenProductionOrder
+            )
+        ) {
+            expanded = false
+            viewModel.clear()
+            onClose()
+        }
     }
 
     Box(modifier = modifier.onSizeChanged { fieldWidthPx = it.width }) {
@@ -165,11 +201,11 @@ fun GlobalSearchBox(
                             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when (event.key) {
                                 Key.DirectionDown -> {
-                                    viewModel.moveHighlight(1)
+                                    viewModel.moveHighlight(1, navigableTypes)
                                     true
                                 }
                                 Key.DirectionUp -> {
-                                    viewModel.moveHighlight(-1)
+                                    viewModel.moveHighlight(-1, navigableTypes)
                                     true
                                 }
                                 Key.Escape -> {
@@ -179,9 +215,13 @@ fun GlobalSearchBox(
                                     true
                                 }
                                 Key.Enter -> {
-                                    val target = viewModel.highlighted()
+                                    val target = viewModel.highlighted(navigableTypes)
                                     if (target != null) {
                                         openAndReset(target)
+                                        true
+                                    } else if (state.groups.any { it.items.isNotEmpty() }) {
+                                        // Все найденные строки могут быть справочниками без маршрута.
+                                        // Enter не должен повторно искать и тем более закрывать поиск.
                                         true
                                     } else {
                                         viewModel.submitImmediately()
@@ -219,6 +259,7 @@ fun GlobalSearchBox(
                 SearchDropdown(
                     state = state,
                     highlightedIndex = state.highlightedIndex,
+                    navigableTypes = navigableTypes,
                     onHover = { index -> viewModel.setHighlighted(index) },
                     onSelect = openAndReset,
                     modifier = Modifier.width(with(density) { fieldWidthPx.toDp() })
@@ -235,32 +276,67 @@ fun GlobalSearchBox(
     }
 }
 
-private fun openResult(
+internal fun openResult(
     ref: SearchResultRef,
     onOpenTask: (Long) -> Unit,
     onOpenProject: (Long) -> Unit,
-    onOpenDocument: (Long) -> Unit,
-    onOpenNomenclature: (Long) -> Unit
-) {
-    when (ref.type) {
-        SearchResultType.TASK -> onOpenTask(ref.id)
-        SearchResultType.PROJECT -> onOpenProject(ref.id)
-        SearchResultType.DOCUMENT -> onOpenDocument(ref.id)
-        SearchResultType.NOMENCLATURE -> onOpenNomenclature(ref.id)
-        SearchResultType.MESSAGE -> (ref.parentId ?: ref.id).let(onOpenTask)
-        SearchResultType.USER,
-        SearchResultType.PURCHASE_ORDER,
-        SearchResultType.DEMAND,
-        SearchResultType.SUPPLIER,
-        SearchResultType.RECEIPT,
-        SearchResultType.PRODUCTION_ORDER -> Unit
-    }
+    onOpenDocument: ((Long) -> Unit)?,
+    onOpenNomenclature: ((Long) -> Unit)?,
+    onOpenPurchaseOrder: ((Long) -> Unit)?,
+    onOpenDemand: ((Long) -> Unit)?,
+    onOpenUser: ((Long) -> Unit)? = null,
+    onOpenSupplier: ((Long) -> Unit)? = null,
+    onOpenReceipt: ((Long) -> Unit)? = null,
+    onOpenProductionOrder: ((Long) -> Unit)? = null
+): Boolean {
+    val handler = resultHandler(
+        searchResultAction(ref),
+        onOpenTask,
+        onOpenProject,
+        onOpenDocument,
+        onOpenNomenclature,
+        onOpenPurchaseOrder,
+        onOpenDemand,
+        onOpenUser,
+        onOpenSupplier,
+        onOpenReceipt,
+        onOpenProductionOrder
+    ) ?: return false
+    handler(if (searchResultAction(ref) == SearchResultAction.TASK) ref.parentId ?: ref.id else ref.id)
+    return true
+}
+
+private fun resultHandler(
+    action: SearchResultAction,
+    onOpenTask: (Long) -> Unit,
+    onOpenProject: (Long) -> Unit,
+    onOpenDocument: ((Long) -> Unit)?,
+    onOpenNomenclature: ((Long) -> Unit)?,
+    onOpenPurchaseOrder: ((Long) -> Unit)?,
+    onOpenDemand: ((Long) -> Unit)?,
+    onOpenUser: ((Long) -> Unit)?,
+    onOpenSupplier: ((Long) -> Unit)?,
+    onOpenReceipt: ((Long) -> Unit)?,
+    onOpenProductionOrder: ((Long) -> Unit)?
+): ((Long) -> Unit)? = when (action) {
+    SearchResultAction.TASK -> onOpenTask
+    SearchResultAction.PROJECT -> onOpenProject
+    SearchResultAction.DOCUMENT -> onOpenDocument
+    SearchResultAction.NOMENCLATURE -> onOpenNomenclature
+    SearchResultAction.PURCHASE_ORDER -> onOpenPurchaseOrder
+    SearchResultAction.DEMAND -> onOpenDemand
+    SearchResultAction.USER -> onOpenUser
+    SearchResultAction.SUPPLIER -> onOpenSupplier
+    SearchResultAction.RECEIPT -> onOpenReceipt
+    SearchResultAction.PRODUCTION_ORDER -> onOpenProductionOrder
+    SearchResultAction.UNSUPPORTED -> null
 }
 
 @Composable
 private fun SearchDropdown(
     state: SearchUiState,
     highlightedIndex: Int,
+    navigableTypes: Set<SearchResultType>,
     onHover: (Int) -> Unit,
     onSelect: (SearchResultRef) -> Unit,
     modifier: Modifier = Modifier
@@ -324,29 +400,32 @@ private fun SearchDropdown(
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 6.dp)
             ) {
-                var index = 0
+                var navigationIndex = 0
                 state.groups.forEach { group ->
                     GroupHeader(group)
                     group.items.forEach { item ->
-                        val currentIndex = index
-                        val highlighted = currentIndex == highlightedIndex
+                        val navigable = item.type in navigableTypes
+                        val currentIndex = if (navigable) navigationIndex++ else -1
+                        val highlighted = navigable && currentIndex == highlightedIndex
                         SearchResultRow(
                             item = item,
                             highlighted = highlighted,
+                            navigable = navigable,
                             onClick = {
-                                onSelect(
-                                    SearchResultRef(
-                                        type = item.type,
-                                        id = item.id,
-                                        title = item.title,
-                                        number = item.number,
-                                        parentId = item.parentId
+                                if (navigable) {
+                                    onSelect(
+                                        SearchResultRef(
+                                            type = item.type,
+                                            id = item.id,
+                                            title = item.title,
+                                            number = item.number,
+                                            parentId = item.parentId
+                                        )
                                     )
-                                )
+                                }
                             },
-                            onHover = { onHover(currentIndex) }
+                            onHover = { if (navigable) onHover(currentIndex) }
                         )
-                        index += 1
                     }
                 }
                 SizedBoxSeparator()
@@ -413,6 +492,7 @@ private fun GroupHeader(group: SearchGroupDto) {
 private fun SearchResultRow(
     item: SearchResultItemDto,
     highlighted: Boolean,
+    navigable: Boolean,
     onClick: () -> Unit,
     onHover: () -> Unit
 ) {
@@ -471,7 +551,7 @@ private fun SearchResultRow(
             .background(
                 if (highlighted || hovered) accent.copy(alpha = 0.10f) else Color.Transparent
             )
-            .clickable(onClick = onClick)
+            .then(if (navigable) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -508,6 +588,16 @@ private fun SearchResultRow(
         item.status?.let { status ->
             Spacer(Modifier.width(8.dp))
             PillBadge(text = localizedSearchStatus(status), accent = accent)
+        }
+        if (!navigable) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "Открытие недоступно",
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
