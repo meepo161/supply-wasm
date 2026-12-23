@@ -161,11 +161,7 @@ class DocumentService(
     ): DocumentVersionDto {
         val document = loadReadable(documentId, currentUser)
         requireManage(document, currentUser)
-        val replacement = documentRepository.countVersions(documentId) > 0
         val reason = changeReason?.trim()?.ifEmpty { null }
-        if (replacement && reason == null) {
-            throw ValidationException("Change reason is required for a new version", mapOf("changeReason" to "required"))
-        }
         val fileName = AttachmentService.validateFileName(originalFileName)
         val mimeType = AttachmentService.validateMimeType(fileName, contentType)
         val content = AttachmentService.readContentLimited(channel)
@@ -175,6 +171,14 @@ class DocumentService(
 
         try {
             return dsl.transactionResult(org.jooq.TransactionalCallable {
+                // Serialize version assignment after the upload, without locking during file I/O.
+                val locked = documentRepository.lockDocument(documentId) ?: throw NotFoundException("document", documentId)
+                requireManage(locked, currentUser)
+                val versionNumber = documentRepository.nextVersionNumber(documentId)
+                val replacement = versionNumber > 1
+                if (replacement && reason == null) {
+                    throw ValidationException("Change reason is required for a new version", mapOf("changeReason" to "required"))
+                }
                 val fileId = documentRepository.insertFile(
                     storageKey = stored.relativePath,
                     fileName = fileName,
@@ -183,7 +187,6 @@ class DocumentService(
                     sha256 = stored.sha256,
                     uploadedBy = currentUser.userId
                 )
-                val versionNumber = documentRepository.nextVersionNumber(documentId)
                 val versionId = documentRepository.insertVersion(
                     documentId = documentId,
                     versionNumber = versionNumber,

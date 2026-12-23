@@ -9,7 +9,15 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.config.*
 import io.ktor.server.testing.*
+import io.ktor.utils.io.*
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
+import org.example.project.exception.ValidationException
+import org.example.project.model.CurrentUser
+import org.example.project.service.DocumentService
+import kotlin.test.assertFailsWith
 import kotlinx.serialization.serializer
 import org.example.project.dto.*
 import org.jooq.DSLContext
@@ -141,6 +149,29 @@ class DocumentRoutesTest {
 
         assertTrue(downloadLogged(version.id, downloader.id))
         assertTrue(auditLogged("DOCUMENT_DOWNLOAD", "DOCUMENT_VERSION", version.id))
+    }
+
+    @Test
+    fun `slow first upload needs a reason if another version finishes first`() = testApp {
+        val owner = createUserWithRole(jsonClient(), "slow_owner", "password", "Slow Owner", emptyList())
+        val client = loginClient("slow_owner", "password")
+        val document = createDocument(client, "Concurrent", DocumentConfidentiality.INTERNAL)
+        val service = application.getKoin().get<DocumentService>()
+        val user = CurrentUser(owner.id, owner.login, owner.fullName, emptySet())
+        coroutineScope {
+            val body = ByteChannel()
+            // The first upload suspends reading its body before the second starts.
+            val slow = async(start = CoroutineStart.UNDISPATCHED) {
+                assertFailsWith<ValidationException> {
+                    service.uploadVersion(document.id, "slow.pdf", "application/pdf", null, body, user)
+                }
+            }
+            val first = uploadVersion(client, document.id, "fast.pdf", "fast".toByteArray())
+            body.writeFully("slow".toByteArray())
+            body.flushAndClose()
+            slow.await()
+            assertEquals(first.id, getDocument(client, document.id).versions.single().id)
+        }
     }
 
     @Test

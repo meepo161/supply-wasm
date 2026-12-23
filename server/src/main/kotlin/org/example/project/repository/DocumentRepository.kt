@@ -202,10 +202,8 @@ class DocumentRepository(private val dsl: DSLContext) {
         ).single().get("next_number", Int::class.java)
     }
 
-    fun countVersions(documentId: Long): Int {
-        return dsl.fetch("SELECT COUNT(*) AS cnt FROM document_versions WHERE document_id = ?", documentId)
-            .single().get("cnt", Long::class.java).toInt()
-    }
+    fun lockDocument(documentId: Long): DocumentRow? =
+        dsl.fetchOne("SELECT * FROM documents WHERE id = ? FOR UPDATE", documentId)?.let { mapDocument(it) }
 
     fun insertFile(
         storageKey: String,
