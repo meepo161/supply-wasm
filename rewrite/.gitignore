@@ -1,0 +1,7 @@
+web/dist/
+web/*.tsbuildinfo
+web/coverage/
+**/test-results/
+**/playwright-report/
+LOCAL_TEST.md
+__pycache__/

@@ -1,0 +1,66 @@
+server:
+  port: ${SUPPLY_PORT:8091}
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+
+spring:
+  application:
+    name: supply-rewrite-server
+  datasource:
+    url: ${SUPPLY_DB_URL:jdbc:postgresql://127.0.0.1:55439/supply_rewrite_test}
+    username: ${SUPPLY_DB_USER:supply_test}
+    password: ${SUPPLY_DB_PASSWORD:supply_test}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: ${SUPPLY_DB_POOL_MAX:10}
+      minimum-idle: ${SUPPLY_DB_POOL_MIN:1}
+      connection-timeout: 5000
+  flyway:
+    enabled: ${SUPPLY_FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+    schemas: iam,platform,catalog,planning,wms,crm,dms,production,approval,chat,procurement,analytics,assistant
+    default-schema: public
+    create-schemas: true
+  jooq:
+    sql-dialect: POSTGRES
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+    serialization:
+      write-dates-as-timestamps: false
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 30MB
+
+supply:
+  session:
+    cookie-name: ${SUPPLY_COOKIE_NAME:erp_session}
+    csrf-cookie-name: ${SUPPLY_CSRF_COOKIE_NAME:erp_csrf}
+    csrf-header-name: X-CSRF-Token
+    ttl-minutes: ${SUPPLY_SESSION_TTL_MINUTES:480}
+    remember-ttl-minutes: ${SUPPLY_REMEMBER_SESSION_TTL_MINUTES:43200}
+  security:
+    production: ${SUPPLY_PRODUCTION:false}
+    cookie-secure: ${SUPPLY_COOKIE_SECURE:false}
+    allowed-origins:
+      - http://localhost:5173
+      - http://127.0.0.1:5173
+      - http://localhost:8080
+      - http://localhost:8081
+      - http://localhost:8090
+      - http://localhost:8091
+    rate-limit:
+      enabled: ${SUPPLY_RATE_LIMIT_ENABLED:true}
+      window-seconds: 10
+      max-reads: 120
+      max-commands: 30
+  bootstrap:
+    enabled: ${SUPPLY_BOOTSTRAP_ENABLED:true}
+
+logging:
+  level:
+    root: INFO
+    org.supply: INFO

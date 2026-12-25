@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "body": {
+    "success": true,
+    "data": {
+      "id": "9009",
+      "quantity": "10.5",
+      "updatedAt": "2026-01-15T09:00:05Z"
+    }
+  },
+  "dbProjection": {
+    "stock_balance": [
+      { "sku": "SYNTH-BOLT-M8", "physicalQty": "5", "reservedQty": "3", "freeQty": "2" }
+    ]
+  },
+  "events": [
+    { "type": "stock.issued", "occurredAt": "2026-01-15T09:00:05Z" }
+  ]
+}

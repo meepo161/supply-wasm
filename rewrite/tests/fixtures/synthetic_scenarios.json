@@ -1,0 +1,182 @@
+{
+  "schemaVersion": "1.0.0",
+  "synthetic": true,
+  "description": "Synthetic test scenarios derived from docs/rewrite/12_TESTING_STRATEGY.md, 08_UI_UX_SPECIFICATION.md, 09_API_SPECIFICATION.md, and 17_ACCEPTANCE_CRITERIA.md. Contains zero production data.",
+  "environment": {
+    "databaseName": "supply_rewrite_test",
+    "databasePortEnv": "SUPPLY_REWRITE_TEST_DB_PORT",
+    "apiBaseUrlDefault": "http://127.0.0.1:8091",
+    "fixedClock": "2026-01-15T09:00:00Z",
+    "timezone": "UTC",
+    "currency": "RUB"
+  },
+  "subjects": [
+    { "key": "admin", "login": "admin.synth", "role": "ADMIN", "permissions": ["*"] },
+    { "key": "buyer", "login": "buyer.synth", "role": "PROCUREMENT", "permissions": ["demands:create", "demands:read_any", "suppliers:read", "suppliers:offer", "suppliers:order", "invoices:read", "invoices:manage"] },
+    { "key": "keeper", "login": "keeper.synth", "role": "WAREHOUSE", "permissions": ["wms:read", "wms:post", "nomenclature:read"] },
+    { "key": "viewer", "login": "viewer.synth", "role": "VIEWER", "permissions": ["tasks:read_any", "projects:read_any"] },
+    { "key": "stranger", "login": "stranger.synth", "role": "NONE", "permissions": [] }
+  ],
+  "scenarios": [
+    {
+      "id": "SCENARIO_CONCURRENT_ISSUE",
+      "ref": "docs/rewrite/12_TESTING_STRATEGY.md#Контрольные-наборы",
+      "relatedIds": ["F368", "F369", "F370", "F371", "F372", "F373"],
+      "precondition": {
+        "sku": "SYNTH-BOLT-M8",
+        "physicalQty": "10",
+        "reservedQty": "3",
+        "freeQty": "7"
+      },
+      "actions": [
+        { "id": "issue_a", "qty": "5", "idempotencyKey": "11111111-1111-4111-8111-111111111111", "barrier": "start" },
+        { "id": "issue_b", "qty": "5", "idempotencyKey": "22222222-2222-4222-8222-222222222222", "barrier": "start" },
+        { "id": "issue_a_retry", "qty": "5", "idempotencyKey": "11111111-1111-4111-8111-111111111111", "after": "winner" }
+      ],
+      "expected": {
+        "successCount": 1,
+        "conflictCount": 1,
+        "conflictStatus": 409,
+        "physicalQty": "5",
+        "reservedQty": "3",
+        "freeQty": "2",
+        "replayChangesState": false,
+        "stressIterations": 100
+      }
+    },
+    {
+      "id": "SCENARIO_INVENTORY_COUNT",
+      "ref": "docs/rewrite/12_TESTING_STRATEGY.md#Контрольные-наборы",
+      "relatedIds": ["F358", "F359", "F360", "F361", "F362", "F363", "F364", "F365", "F366", "F367", "U024"],
+      "variants": [
+        {
+          "name": "no_variance",
+          "snapshotRows": [
+            { "snapshotId": "101", "sku": "SYNTH-MAT-01", "expectedQty": "10.000", "countedQty": "10.000" },
+            { "snapshotId": "102", "sku": "SYNTH-MAT-02", "expectedQty": "4.500", "countedQty": null }
+          ],
+          "expectedVarianceRows": 0,
+          "expectedAfterApproved": { "SYNTH-MAT-01": "10.000", "SYNTH-MAT-02": "4.500" }
+        },
+        {
+          "name": "with_variance",
+          "snapshotRows": [
+            { "snapshotId": "101", "sku": "SYNTH-MAT-01", "expectedQty": "10.000", "countedQty": "8.250" },
+            { "snapshotId": "102", "sku": "SYNTH-MAT-02", "expectedQty": "4.500", "countedQty": null }
+          ],
+          "expectedVarianceRows": 1,
+          "expectedDelta": { "SYNTH-MAT-01": "-1.750" },
+          "expectedAfterApproved": { "SYNTH-MAT-01": "8.250", "SYNTH-MAT-02": "4.500" }
+        }
+      ]
+    },
+    {
+      "id": "SCENARIO_RECEIPT_QC_SPLIT",
+      "ref": "docs/rewrite/12_TESTING_STRATEGY.md#Контрольные-наборы",
+      "relatedIds": ["F275", "F284", "F285", "F286", "U022"],
+      "input": {
+        "sku": "SYNTH-VALVE-01",
+        "receivedQty": "12",
+        "acceptedQty": "10",
+        "defectQty": "2",
+        "acceptedCell": "A-01-01",
+        "quarantineCell": "Q-01-01"
+      },
+      "expected": {
+        "physicalTotal": "12",
+        "availableForReserve": "10",
+        "quarantineQty": "2",
+        "separatePhysicalAndAvailability": true
+      }
+    },
+    {
+      "id": "SCENARIO_IDEMPOTENCY_F413",
+      "ref": "docs/rewrite/17_ACCEPTANCE_CRITERIA.md#AC-F413",
+      "relatedIds": ["F413", "AC-F413"],
+      "method": "POST",
+      "path": "/api/v1/wms/transfers/{id}/dispatch",
+      "idempotencyKey": "33333333-3333-4333-8333-333333333333",
+      "firstRequest": { "expectedVersion": 1, "qty": "4" },
+      "replaySameBody": { "expectedVersion": 1, "qty": "4" },
+      "replayDifferentBody": { "expectedVersion": 1, "qty": "6" },
+      "expected": {
+        "firstStatus": 200,
+        "replaySameStatus": 200,
+        "dispatchCountAfterReplay": 1,
+        "transitQtyAfterReplay": "4",
+        "replayDifferentStatus": 409,
+        "replayDifferentErrorCode": "IDEMPOTENCY_KEY_REUSED"
+      }
+    },
+    {
+      "id": "SCENARIO_E2E_SUPPLY_CHAIN",
+      "ref": "docs/rewrite/12_TESTING_STRATEGY.md#Контрольные-наборы",
+      "relatedIds": ["F049", "F057", "F114", "F257", "F275", "F285", "F368", "F200", "U015", "U017", "U020", "U025", "U026"],
+      "steps": [
+        "create_project",
+        "create_bom_model_and_approve_revision",
+        "create_demand_from_bom",
+        "create_supplier_offer_and_select",
+        "create_purchase_order",
+        "partial_receipt",
+        "final_receipt",
+        "quality_control_split",
+        "reserve_stock",
+        "issue_to_production",
+        "record_production_output"
+      ],
+      "negativeBranches": [
+        "cancel_demand",
+        "underdelivery",
+        "supplier_claim",
+        "duplicate_invoice",
+        "change_responsible_user",
+        "approval_route_decision",
+        "document_return_for_rework"
+      ]
+    },
+    {
+      "id": "SCENARIO_ASSISTANT_CONFIRM_F031",
+      "ref": "docs/rewrite/12_TESTING_STRATEGY.md#Контрольные-наборы",
+      "relatedIds": ["F030", "F031", "U008"],
+      "cases": [
+        { "name": "preview_only", "createsEntity": false },
+        { "name": "confirm_valid", "createsEntity": true },
+        { "name": "cancel_draft", "createsEntity": false },
+        { "name": "stale_params", "createsEntity": false, "expectedStatus": 409 },
+        { "name": "permission_revoked_between_steps", "createsEntity": false, "expectedStatus": 403 }
+      ]
+    },
+    {
+      "id": "SCENARIO_PAGINATION_LIST",
+      "ref": "docs/rewrite/09_API_SPECIFICATION.md",
+      "relatedIds": ["F410", "U006"],
+      "contract": {
+        "minLimit": 1,
+        "defaultLimit": 50,
+        "maxLimit": 200,
+        "secondarySortKey": "id",
+        "emptyResponse": { "success": true, "data": { "items": [], "nextCursor": null } }
+      },
+      "cases": ["zero_rows", "one_row", "more_than_page", "tie_breaker_sort", "combined_filters", "delete_between_pages"]
+    },
+    {
+      "id": "SCENARIO_RECEIPT_ACCEPTANCE_U022",
+      "ref": "docs/rewrite/08_UI_UX_SPECIFICATION.md#Контрольные-наборы-для-приёмки",
+      "relatedIds": ["U022", "F275", "F284", "F285"],
+      "cases": [
+        { "expected": "12", "saved": "0", "manualInput": null, "scans": 0, "displayed": "12" },
+        { "expected": "12", "saved": "0", "manualInput": null, "scans": 1, "displayed": "1" },
+        { "expected": "12", "saved": "0", "manualInput": null, "scans": 2, "displayed": "2" },
+        { "expected": "12", "saved": "0", "manualInput": "2.5", "scans": 1, "displayed": "3.5" },
+        { "expected": "12", "saved": "12", "manualInput": null, "scans": 1, "displayed": "13" }
+      ],
+      "rules": {
+        "lotTrackedRequiresLot": true,
+        "zeroFactRequiresCellAndReasonIfMismatch": true,
+        "transitCellExcludedFromSelection": true,
+        "roundingDecimals": 3
+      }
+    }
+  ]
+}

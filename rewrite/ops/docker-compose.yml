@@ -1,0 +1,23 @@
+name: supply-rewrite-test
+
+services:
+  postgres-test:
+    image: postgres:16
+    container_name: supply-rewrite-postgres-test
+    environment:
+      POSTGRES_USER: ${REWRITE_PG_USER:-supply_test}
+      POSTGRES_PASSWORD: ${REWRITE_PG_PASSWORD:-supply_test}
+      POSTGRES_DB: ${REWRITE_PG_DB:-supply_rewrite_test}
+    ports:
+      - "${REWRITE_PG_PORT:-55439}:5432"
+    volumes:
+      - supply_rewrite_test_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${REWRITE_PG_USER:-supply_test} -d ${REWRITE_PG_DB:-supply_rewrite_test}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: "no"
+
+volumes:
+  supply_rewrite_test_pgdata:
