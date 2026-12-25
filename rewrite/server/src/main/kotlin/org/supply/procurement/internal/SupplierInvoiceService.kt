@@ -255,7 +255,10 @@ class SupplierInvoiceService(
                 val plId = pl.get(POL_ID)
                 val otherQty = dsl.select(DSL.coalesce(DSL.sum(INVL_QTY), BigDecimal.ZERO))
                     .from(INVOICE_LINES)
-                    .join(INVOICES).on(INVOICE_LINES.field(DSL.name("invoice_id"), Long::class.javaObjectType)!!.eq(INVOICES.field(DSL.name("id"), Long::class.javaObjectType)!!))
+                    .join(INVOICES).on(
+                        DSL.field(DSL.name("procurement", "supplier_invoice_lines", "invoice_id"), Long::class.javaObjectType)
+                            .eq(DSL.field(DSL.name("procurement", "supplier_invoices", "id"), Long::class.javaObjectType))
+                    )
                     .where(
                         INVL_PO_LINE_ID.eq(plId)
                             .and(INVL_INV_ID.ne(invoice.id.toLong()))
