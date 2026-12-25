@@ -52,25 +52,31 @@ class AssistantIntegrationTest {
             .fetchOne()!!
             .value1()!!
 
-    private fun authOf(userId: Long, perms: Set<String>) = authentication(
-        UsernamePasswordAuthenticationToken(
-            SubjectPrincipal(
-                userId = userId,
-                login = "u$userId",
-                fullName = "Test $userId",
-                email = "u$userId@example.local",
-                departmentId = null,
-                active = true,
-                version = 0L,
-                roleIds = emptySet(),
-                permissions = perms,
-                sessionId = UUID.randomUUID(),
-                csrfToken = "csrf-$userId"
-            ),
-            null,
-            perms.map { SimpleGrantedAuthority("PERM_$it") }
+    private fun authOf(userId: Long, perms: Set<String>): org.springframework.test.web.servlet.request.RequestPostProcessor {
+        val token = "csrf-$userId"
+        val authProc = authentication(
+            UsernamePasswordAuthenticationToken(
+                SubjectPrincipal(
+                    userId = userId,
+                    login = "u$userId",
+                    fullName = "Test $userId",
+                    email = "u$userId@example.local",
+                    departmentId = null,
+                    active = true,
+                    version = 0L,
+                    roleIds = emptySet(),
+                    permissions = perms,
+                    sessionId = UUID.randomUUID(),
+                    csrfToken = token
+                ),
+                null,
+                perms.map { SimpleGrantedAuthority("PERM_$it") }
+            )
         )
-    )
+        return org.springframework.test.web.servlet.request.RequestPostProcessor { req ->
+            authProc.postProcessRequest(req).also { it.addHeader("X-CSRF-Token", token) }
+        }
+    }
 
     @Test
     fun `full assistant offline lifecycle F017-F031 with server-side draft idempotency`() {

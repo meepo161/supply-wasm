@@ -281,8 +281,10 @@ class PlanningRepository(
             .set(PRJ_CREATED_AT, ts)
             .set(PRJ_CREATED_BY, createdBy)
             .set(PRJ_VERSION, 0L)
-            .returning()
-            .fetchOne(::mapProject)!!
+            .returningResult(PRJ_ID)
+            .fetchOne()!!
+            .value1()!!
+            .let { findProjectById(it)!! }
     }
 
     fun openProject(
@@ -1131,8 +1133,8 @@ class PlanningRepository(
         customer = r.get(PRJ_CUSTOMER),
         ownerId = r.get(PRJ_OWNER_ID)!!,
         departmentId = r.get(PRJ_DEPT_ID),
-        plannedStart = r.get(PRJ_PLANNED_START),
-        plannedEnd = r.get(PRJ_PLANNED_END),
+        plannedStart = r.get(PRJ_PLANNED_START.name, LocalDate::class.java),
+        plannedEnd = r.get(PRJ_PLANNED_END.name, LocalDate::class.java),
         priority = ProjectPriority.valueOf(r.get(PRJ_PRIORITY)!!),
         status = ProjectStatus.valueOf(r.get(PRJ_STATUS)!!),
         openingReason = r.get(PRJ_OPENING_REASON),

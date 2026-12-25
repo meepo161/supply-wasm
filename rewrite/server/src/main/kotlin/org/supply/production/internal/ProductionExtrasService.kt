@@ -198,10 +198,10 @@ class ProductionExtrasService(
             .set(WMS_RES_QTY, allocQty)
             .set(WMS_RES_ISSUED_QTY, BigDecimal.ZERO)
             .set(WMS_RES_STATUS, "ACTIVE")
-            .set(WMS_RES_REASON, request.reason.trim())
+            .set(DSL.field(DSL.name("reason_type"), String::class.java), "PRODUCTION_ORDER")
+            .set(DSL.field(DSL.name("owner_id"), Long::class.javaObjectType), principal.userId)
             .set(WMS_RES_CREATED_BY, principal.userId)
             .set(WMS_RES_CREATED_AT, now)
-            .set(WMS_RES_UPDATED_AT, now)
             .returningResult(WMS_RES_ID)
             .fetchOne()!!.value1()!!
 
@@ -222,7 +222,8 @@ class ProductionExtrasService(
             .set(WMS_RH_RES_ID, reservationId)
             .set(WMS_RH_ACTION, "CREATED")
             .set(WMS_RH_TO_STATUS, "ACTIVE")
-            .set(WMS_RH_QTY_DELTA, allocQty)
+            .set(DSL.field(DSL.name("wms", "reservation_history", "quantity_before"), BigDecimal::class.java), BigDecimal.ZERO)
+            .set(DSL.field(DSL.name("wms", "reservation_history", "quantity_after"), BigDecimal::class.java), allocQty)
             .set(WMS_RH_REASON, request.reason.trim())
             .set(WMS_RH_CHANGED_BY, principal.userId)
             .set(WMS_RH_CREATED_AT, now)
@@ -339,7 +340,6 @@ class ProductionExtrasService(
         dsl.update(WMS_RESERVATIONS)
             .set(WMS_RES_ISSUED_QTY, newIssued)
             .set(WMS_RES_STATUS, resStatus)
-            .set(WMS_RES_UPDATED_AT, now)
             .where(WMS_RES_ID.eq(reservationId))
             .execute()
 

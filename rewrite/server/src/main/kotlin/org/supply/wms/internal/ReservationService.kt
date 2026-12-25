@@ -95,6 +95,7 @@ class ReservationService(
                 .where(posCond)
                 .orderBy(LOT_EXPIRY_DATE.asc().nullsLast(), POS_ID.asc())
                 .forUpdate()
+                .of(BALANCE)
                 .fetch()
 
             val totalAvailable = candidates.fold(BigDecimal.ZERO) { acc, r ->

@@ -431,7 +431,8 @@ class PurchaseOrderService(
             .set(DEL_CREATED_BY, actor.userId)
             .set(DEL_CREATED_AT, now)
             .returning(DEL_ID)
-            .fetchOne()!!.get(DEL_ID)
+            .fetchOne()?.get(DEL_ID)
+            ?: throw IllegalStateException("Не удалось создать поставку по заказу #$poId")
 
         for (line in request.lines) {
             val poLineId = support.parseId(line.purchaseOrderLineId, "purchaseOrderLineId")

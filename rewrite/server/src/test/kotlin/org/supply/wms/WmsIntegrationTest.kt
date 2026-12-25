@@ -30,6 +30,7 @@ import java.util.UUID
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+@org.springframework.test.context.TestPropertySource(properties = ["supply.security.rate-limit.enabled=false"])
 @Transactional
 class WmsIntegrationTest {
 

@@ -38,7 +38,8 @@ import java.util.UUID
 @Transactional
 @TestPropertySource(
     properties = [
-        "spring.flyway.schemas=iam,platform,catalog,planning,wms,crm,dms,production"
+        "spring.flyway.schemas=iam,platform,catalog,planning,wms,crm,dms,production",
+        "supply.security.rate-limit.enabled=false"
     ]
 )
 class ProductionIntegrationTest {

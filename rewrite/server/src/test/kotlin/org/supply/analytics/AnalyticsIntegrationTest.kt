@@ -99,8 +99,13 @@ class AnalyticsIntegrationTest {
         status: String = "NEW",
         deptId: Long? = null,
         dueDate: LocalDate? = LocalDate.now().plusDays(3)
-    ): Long =
-        dsl.insertInto(DSL.table(DSL.name("planning", "tasks")))
+    ): Long {
+        dsl.insertInto(DSL.table(DSL.name("planning", "task_work_types")))
+            .set(DSL.field(DSL.name("code"), String::class.java), "TASK")
+            .set(DSL.field(DSL.name("name"), String::class.java), "Задача")
+            .onConflictDoNothing()
+            .execute()
+        return dsl.insertInto(DSL.table(DSL.name("planning", "tasks")))
             .set(DSL.field(DSL.name("number"), String::class.java), "TSK-AN-$suffix-${UUID.randomUUID().toString().take(5)}")
             .set(DSL.field(DSL.name("area"), String::class.java), "PERSONAL")
             .set(DSL.field(DSL.name("work_type"), String::class.java), "TASK")
@@ -113,6 +118,7 @@ class AnalyticsIntegrationTest {
             .returningResult(DSL.field(DSL.name("id"), Long::class.javaObjectType))
             .fetchOne()!!
             .value1()!!
+    }
 
     private fun seedNomenclature(createdBy: Long, code: String, name: String, minStock: BigDecimal = BigDecimal.ZERO): Long =
         dsl.insertInto(DSL.table(DSL.name("catalog", "nomenclature")))
@@ -212,6 +218,7 @@ class AnalyticsIntegrationTest {
         val firstKey = "imp-key-$marker"
         mockMvc.post("/api/v1/analytics/import/nomenclature") {
             with(auth(userId, setOf("wms:manage")))
+            header("X-CSRF-Token", "csrf-an-it")
             header("Idempotency-Key", firstKey)
             contentType = MediaType.APPLICATION_JSON
             content = payload
@@ -224,6 +231,7 @@ class AnalyticsIntegrationTest {
         // Same key + same payload replays identical result
         mockMvc.post("/api/v1/analytics/import/nomenclature") {
             with(auth(userId, setOf("wms:manage")))
+            header("X-CSRF-Token", "csrf-an-it")
             header("Idempotency-Key", firstKey)
             contentType = MediaType.APPLICATION_JSON
             content = payload
@@ -236,6 +244,7 @@ class AnalyticsIntegrationTest {
         // Same key + different payload returns 409
         mockMvc.post("/api/v1/analytics/import/nomenclature") {
             with(auth(userId, setOf("wms:manage")))
+            header("X-CSRF-Token", "csrf-an-it")
             header("Idempotency-Key", firstKey)
             contentType = MediaType.APPLICATION_JSON
             content = objectMapper.writeValueAsString(mapOf("csvContent" to "code;name\nX;Y"))
@@ -268,7 +277,9 @@ class AnalyticsIntegrationTest {
             .fetchOne()!!.value1()!!
         val revId = dsl.insertInto(DSL.table(DSL.name("production", "product_revisions")))
             .set(DSL.field(DSL.name("product_model_id"), Long::class.javaObjectType), modelId)
-            .set(DSL.field(DSL.name("revision"), String::class.java), "A")
+            .set(DSL.field(DSL.name("revision_number"), String::class.java), "A")
+            .set(DSL.field(DSL.name("name"), String::class.java), "Ревизия A")
+            .set(DSL.field(DSL.name("status"), String::class.java), "APPROVED")
             .set(DSL.field(DSL.name("created_by"), Long::class.javaObjectType), userId)
             .returningResult(DSL.field(DSL.name("id"), Long::class.javaObjectType))
             .fetchOne()!!.value1()!!
