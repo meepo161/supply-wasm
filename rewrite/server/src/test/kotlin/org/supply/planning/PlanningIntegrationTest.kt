@@ -144,7 +144,7 @@ class PlanningIntegrationTest {
             with(authentication(userAuth))
         }.andExpect {
             status { isOk() }
-            jsonPath("$.data.stagesTotal") { value(1) }
+            jsonPath("$.data.stageCount") { value(1) }
         }
 
         // 5. Start stage
@@ -204,7 +204,7 @@ class PlanningIntegrationTest {
             )
         }.andExpect {
             status { isCreated() }
-            jsonPath("$.data.number") { value("ДОГ-2026-INT-01") }
+            jsonPath("$.data.settings.number") { value("ДОГ-2026-INT-01") }
             jsonPath("$.data.points.length()") { value(5) }
         }
 

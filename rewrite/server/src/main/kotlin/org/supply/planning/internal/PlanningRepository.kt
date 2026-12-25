@@ -308,13 +308,12 @@ class PlanningRepository(
             }
             .set(PRJ_VERSION, PRJ_VERSION.plus(1L))
             .where(PRJ_ID.eq(id).and(PRJ_VERSION.eq(expectedVersion)))
-            .returning()
-            .fetchOne(::mapProject)
-        if (updated == null) {
+            .execute()
+        if (updated == 0) {
             val current = findProjectById(id)
             throw versionConflict("Проект", current?.version)
         }
-        return updated
+        return findProjectById(id)!!
     }
 
     fun closeProject(
@@ -332,13 +331,12 @@ class PlanningRepository(
             .set(PRJ_CLOSED_AT, ts)
             .set(PRJ_VERSION, PRJ_VERSION.plus(1L))
             .where(PRJ_ID.eq(id).and(PRJ_VERSION.eq(expectedVersion)))
-            .returning()
-            .fetchOne(::mapProject)
-        if (updated == null) {
+            .execute()
+        if (updated == 0) {
             val current = findProjectById(id)
             throw versionConflict("Проект", current?.version)
         }
-        return updated
+        return findProjectById(id)!!
     }
 
     fun listProjectMembers(projectId: Long): List<ProjectMemberDto> =
@@ -460,8 +458,10 @@ class PlanningRepository(
             .set(STG_CREATED_AT, now.atOffset(ZoneOffset.UTC))
             .set(STG_CREATED_BY, createdBy)
             .set(STG_VERSION, 0L)
-            .returning()
-            .fetchOne(::mapStage)!!
+            .returningResult(STG_ID)
+            .fetchOne()!!
+            .value1()!!
+            .let { findStageById(it)!! }
 
     fun updateStage(
         id: Long,
@@ -486,9 +486,8 @@ class PlanningRepository(
                 if (completionCriteria != null) set(STG_COMPLETION_CRITERIA, completionCriteria)
             }
             .where(STG_ID.eq(id).and(STG_VERSION.eq(expectedVersion)))
-            .returning()
-            .fetchOne(::mapStage)
-        return updated ?: throw versionConflict("Этап проекта", findStageById(id)?.version)
+            .execute()
+        return if (updated == 0) throw versionConflict("Этап проекта", findStageById(id)?.version) else findStageById(id)!!
     }
 
     fun transitionStage(
@@ -508,9 +507,8 @@ class PlanningRepository(
             }
             .set(STG_VERSION, STG_VERSION.plus(1L))
             .where(STG_ID.eq(id).and(STG_VERSION.eq(expectedVersion)))
-            .returning()
-            .fetchOne(::mapStage)
-        return updated ?: throw versionConflict("Этап проекта", findStageById(id)?.version)
+            .execute()
+        return if (updated == 0) throw versionConflict("Этап проекта", findStageById(id)?.version) else findStageById(id)!!
     }
 
     fun deleteStage(id: Long, expectedVersion: Long) {
@@ -558,8 +556,10 @@ class PlanningRepository(
             .set(MS_CREATED_AT, now.atOffset(ZoneOffset.UTC))
             .set(MS_CREATED_BY, createdBy)
             .set(MS_VERSION, 0L)
-            .returning()
-            .fetchOne(::mapMilestone)!!
+            .returningResult(MS_ID)
+            .fetchOne()!!
+            .value1()!!
+            .let { findMilestoneById(it)!! }
 
     fun updateMilestone(
         id: Long,
@@ -582,9 +582,8 @@ class PlanningRepository(
                 if (note != null) set(MS_NOTE, note)
             }
             .where(MS_ID.eq(id).and(MS_VERSION.eq(expectedVersion)))
-            .returning()
-            .fetchOne(::mapMilestone)
-        return updated ?: throw versionConflict("Контрольная точка", findMilestoneById(id)?.version)
+            .execute()
+        return if (updated == 0) throw versionConflict("Контрольная точка", findMilestoneById(id)?.version) else findMilestoneById(id)!!
     }
 
     fun transitionMilestone(
@@ -602,9 +601,8 @@ class PlanningRepository(
             }
             .set(MS_VERSION, MS_VERSION.plus(1L))
             .where(MS_ID.eq(id).and(MS_VERSION.eq(expectedVersion)))
-            .returning()
-            .fetchOne(::mapMilestone)
-        return updated ?: throw versionConflict("Контрольная точка", findMilestoneById(id)?.version)
+            .execute()
+        return if (updated == 0) throw versionConflict("Контрольная точка", findMilestoneById(id)?.version) else findMilestoneById(id)!!
     }
 
     fun deleteMilestone(id: Long, expectedVersion: Long) {
@@ -662,8 +660,10 @@ class PlanningRepository(
             .set(RSK_CREATED_AT, now.atOffset(ZoneOffset.UTC))
             .set(RSK_CREATED_BY, createdBy)
             .set(RSK_VERSION, 0L)
-            .returning()
-            .fetchOne(::mapRisk)!!
+            .returningResult(RSK_ID)
+            .fetchOne()!!
+            .value1()!!
+            .let { findRiskById(it)!! }
 
     fun updateRisk(
         id: Long,
@@ -696,9 +696,8 @@ class PlanningRepository(
                 if (taskId != null) set(RSK_TASK_ID, taskId)
             }
             .where(RSK_ID.eq(id).and(RSK_VERSION.eq(expectedVersion)))
-            .returning()
-            .fetchOne(::mapRisk)
-        return updated ?: throw versionConflict("Риск проекта", findRiskById(id)?.version)
+            .execute()
+        return if (updated == 0) throw versionConflict("Риск проекта", findRiskById(id)?.version) else findRiskById(id)!!
     }
 
     fun transitionRisk(
@@ -718,9 +717,8 @@ class PlanningRepository(
             }
             .set(RSK_VERSION, RSK_VERSION.plus(1L))
             .where(RSK_ID.eq(id).and(RSK_VERSION.eq(expectedVersion)))
-            .returning()
-            .fetchOne(::mapRisk)
-        return updated ?: throw versionConflict("Риск проекта", findRiskById(id)?.version)
+            .execute()
+        return if (updated == 0) throw versionConflict("Риск проекта", findRiskById(id)?.version) else findRiskById(id)!!
     }
 
     fun deleteRisk(id: Long, expectedVersion: Long) {
@@ -814,8 +812,10 @@ class PlanningRepository(
             .set(TSK_CREATED_AT, now.atOffset(ZoneOffset.UTC))
             .set(TSK_CREATED_BY, createdBy)
             .set(TSK_VERSION, 0L)
-            .returning()
-            .fetchOne(::mapTask)!!
+            .returningResult(TSK_ID)
+            .fetchOne()!!
+            .value1()!!
+            .let { findTaskById(it)!! }
 
     fun addTaskParticipant(taskId: Long, userId: Long, role: TaskParticipantRole, now: Instant) {
         dsl.insertInto(T_TASK_PARTICIPANTS)
@@ -889,9 +889,8 @@ class PlanningRepository(
             }
             .set(TSK_VERSION, TSK_VERSION.plus(1L))
             .where(TSK_ID.eq(id).and(TSK_VERSION.eq(expectedVersion)))
-            .returning()
-            .fetchOne(::mapTask)
-        return updated ?: throw versionConflict("Задача", findTaskById(id)?.version)
+            .execute()
+        return if (updated == 0) throw versionConflict("Задача", findTaskById(id)?.version) else findTaskById(id)!!
     }
 
     fun countProjectTasks(projectId: Long): Pair<Int, Int> {
@@ -1155,8 +1154,8 @@ class PlanningRepository(
         description = r.get(STG_DESCRIPTION),
         sequence = r.get(STG_SEQUENCE)!!,
         status = ProjectStageStatus.valueOf(r.get(STG_STATUS)!!),
-        plannedStartAt = r.get(STG_PLANNED_START),
-        plannedEndAt = r.get(STG_PLANNED_END),
+        plannedStartAt = r.get(STG_PLANNED_START.name, LocalDate::class.java),
+        plannedEndAt = r.get(STG_PLANNED_END.name, LocalDate::class.java),
         actualStartAt = r.get(STG_ACTUAL_START)?.toInstant(),
         actualEndAt = r.get(STG_ACTUAL_END)?.toInstant(),
         responsibleId = r.get(STG_RESPONSIBLE_ID),
@@ -1173,7 +1172,7 @@ class PlanningRepository(
         stageId = r.get(MS_STAGE_ID),
         name = r.get(MS_NAME)!!,
         description = r.get(MS_DESCRIPTION),
-        plannedAt = r.get(MS_PLANNED_AT),
+        plannedAt = r.get(MS_PLANNED_AT.name, LocalDate::class.java),
         actualAt = r.get(MS_ACTUAL_AT)?.toInstant(),
         status = ProjectMilestoneStatus.valueOf(r.get(MS_STATUS)!!),
         responsibleId = r.get(MS_RESPONSIBLE_ID),
@@ -1195,7 +1194,7 @@ class PlanningRepository(
         status = ProjectRiskStatus.valueOf(r.get(RSK_STATUS)!!),
         responsibleId = r.get(RSK_RESPONSIBLE_ID),
         responsePlan = r.get(RSK_RESPONSE_PLAN),
-        dueDate = r.get(RSK_DUE_DATE),
+        dueDate = r.get(RSK_DUE_DATE.name, LocalDate::class.java),
         stageId = r.get(RSK_STAGE_ID),
         taskId = r.get(RSK_TASK_ID),
         outcome = r.get(RSK_OUTCOME),
@@ -1221,8 +1220,8 @@ class PlanningRepository(
         reviewerId = r.get(TSK_REVIEWER_ID),
         projectId = r.get(TSK_PROJECT_ID),
         departmentId = r.get(TSK_DEPT_ID),
-        dueDate = r.get(TSK_DUE_DATE),
-        plannedStartAt = r.get(TSK_PLANNED_START_AT),
+        dueDate = r.get(TSK_DUE_DATE.name, LocalDate::class.java),
+        plannedStartAt = r.get(TSK_PLANNED_START_AT.name, LocalDate::class.java),
         priority = TaskPriority.valueOf(r.get(TSK_PRIORITY)!!),
         blockedReason = r.get(TSK_BLOCKED_REASON),
         blockedBy = r.get(TSK_BLOCKED_BY),
@@ -1241,8 +1240,8 @@ class PlanningRepository(
         number = r.get(CS_NUMBER)!!,
         leadId = r.get(CS_LEAD_ID)!!,
         leadName = r.get(USR_FULL_NAME)!!,
-        startDate = r.get(CS_START_DATE)!!,
-        dueDate = r.get(CS_DUE_DATE)!!,
+        startDate = r.get(CS_START_DATE.name, LocalDate::class.java)!!,
+        dueDate = r.get(CS_DUE_DATE.name, LocalDate::class.java)!!,
         percentages = r.get(CS_PERCENTAGES)?.toList() ?: ContractCalendar.DEFAULT_PERCENTAGES,
         warningDays = r.get(CS_WARNING_DAYS) ?: ContractCalendar.DEFAULT_WARNING_DAYS,
         automatic = r.get(CS_AUTOMATIC) ?: false,
