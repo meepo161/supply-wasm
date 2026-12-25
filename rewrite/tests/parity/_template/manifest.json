@@ -1,0 +1,22 @@
+{
+  "id": "TEMPLATE",
+  "case": "example_synthetic",
+  "synthetic": true,
+  "note": "Template bundle showing the required tests/parity/<ID>/<case> layout from docs/rewrite/12_TESTING_STRATEGY.md. NOT counted as verification of any real ID.",
+  "legacyRevision": "638a6eb",
+  "v1Revision": "PENDING",
+  "fixedClock": "2026-01-15T09:00:00Z",
+  "timezone": "UTC",
+  "currency": "RUB",
+  "idMapExpected": {
+    "1001": "<ENTITY_1>"
+  },
+  "idMapActual": {
+    "9009": "<ENTITY_1>"
+  },
+  "unorderedPaths": [
+    "$.events"
+  ],
+  "classification": "NONE",
+  "decision": "TEMPLATE_ONLY"
+}
