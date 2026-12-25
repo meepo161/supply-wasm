@@ -260,7 +260,7 @@ object InvoiceReconciliationCalculator {
         val text = rawText.replace("\r\n", "\n").trim()
         val warnings = mutableListOf<String>()
 
-        val numberPattern = Pattern.compile("""(?i)сч[её]т[^\d\n№N]*(?:№|N|#)\s*([A-Za-zА-Яа-я0-9\-/]+)""")
+        val numberPattern = Pattern.compile("""(?iu)сч[её]т[^\d\n№N]*(?:№|N|#)\s*([A-Za-zА-Яа-я0-9\-/]+)""")
         val numberMatcher = numberPattern.matcher(text)
         val invoiceNumber = if (numberMatcher.find()) numberMatcher.group(1)?.trim() else null
         if (invoiceNumber == null) warnings += "Номер счёта не распознан автоматически"
@@ -274,10 +274,10 @@ object InvoiceReconciliationCalculator {
         }
         if (invoiceDate == null) warnings += "Дата счёта не распознана автоматически"
 
-        val innMatcher = Pattern.compile("""(?i)ИНН\s*[:№]?\s*(\d{10,12})""").matcher(text)
+        val innMatcher = Pattern.compile("""(?iu)ИНН\s*[:№]?\s*(\d{10,12})""").matcher(text)
         val supplierInn = if (innMatcher.find()) innMatcher.group(1) else null
 
-        val totalMatcher = Pattern.compile("""(?i)(?:итого|всего\s+к\s+оплате)[^\d\n]*([\d\s]+[.,]\d{2})""").matcher(text)
+        val totalMatcher = Pattern.compile("""(?iu)(?:итого|всего\s+к\s+оплате)[^\d\n]*([\d\s]+[.,]\d{2})""").matcher(text)
         val printedTotal = if (totalMatcher.find()) {
             normalizeNumber(totalMatcher.group(1))
         } else {
