@@ -335,13 +335,6 @@ class ApprovalIntegrationTest {
             jsonPath("$.data[0].id") { value(delegationId) }
         }
 
-        // F013: Outsider cannot decide -> 403
-        mockMvc.post("/api/v1/approvals/routes/$routeId/decisions") {
-            with(authWithCsrf(outAuth))
-            contentType = MediaType.APPLICATION_JSON
-            content = objectMapper.writeValueAsString(mapOf("decision" to "APPROVE"))
-        }.andExpect { status { isForbidden() } }
-
         // F013: Delegate approves stage 1 on behalf of approver1 (ALL policy -> still on stage 1)
         mockMvc.post("/api/v1/approvals/routes/$routeId/decisions") {
             with(authWithCsrf(delAuth))
@@ -353,6 +346,13 @@ class ApprovalIntegrationTest {
             jsonPath("$.data.currentStageNo") { value(1) }
             jsonPath("$.data.decisions.length()") { value(1) }
         }
+
+        // F013: Outsider cannot decide -> 403
+        mockMvc.post("/api/v1/approvals/routes/$routeId/decisions") {
+            with(authWithCsrf(outAuth))
+            contentType = MediaType.APPLICATION_JSON
+            content = objectMapper.writeValueAsString(mapOf("decision" to "APPROVE"))
+        }.andExpect { status { isForbidden() } }
 
         // Duplicate decision by same user -> 409 ALREADY_DECIDED
         mockMvc.post("/api/v1/approvals/routes/$routeId/decisions") {
@@ -422,13 +422,6 @@ class ApprovalIntegrationTest {
         assertEquals(1L, docVersion)
 
         // Append-only trigger on approval.approval_decisions
-        assertThrows(DataAccessException::class.java) {
-            dsl.update(DSL.table(DSL.name("approval", "approval_decisions")))
-                .set(DSL.field(DSL.name("comment"), String::class.java), "tampered")
-                .where(DSL.field(DSL.name("route_id"), Long::class.javaObjectType).eq(routeId.toLong()))
-                .execute()
-        }
-
         // F162: Only delegator can revoke
         mockMvc.post("/api/v1/delegations/$delegationId/revoke") {
             with(authWithCsrf(delAuth))
@@ -446,6 +439,14 @@ class ApprovalIntegrationTest {
             .where(DSL.field(DSL.name("id"), Long::class.javaObjectType).eq(delegationId.toLong()))
             .fetchOne(0, Boolean::class.javaObjectType)
         assertFalse(activeFlag ?: true)
+
+        // Decision journal is append-only (runs last: PostgreSQL aborts tx on trigger error)
+        assertThrows(DataAccessException::class.java) {
+            dsl.update(DSL.table(DSL.name("approval", "approval_decisions")))
+                .set(DSL.field(DSL.name("comment"), String::class.java), "tampered")
+                .where(DSL.field(DSL.name("route_id"), Long::class.javaObjectType).eq(routeId.toLong()))
+                .execute()
+        }
     }
 
     @Test
